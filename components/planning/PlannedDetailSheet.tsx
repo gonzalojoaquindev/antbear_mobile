@@ -1,0 +1,674 @@
+import React, { useState, useEffect, useRef } from 'react';
+import {
+    Modal, View, Text, StyleSheet, TouchableOpacity, TouchableWithoutFeedback,
+    ScrollView, TextInput, Switch, Animated, Dimensions, Platform,
+    KeyboardAvoidingView, Alert, ActivityIndicator,
+} from 'react-native';
+import { X, CreditCard as Edit3, Save, Trash2, Calendar, Repeat, ChevronDown, CircleCheck as CheckCircle, Clock, CircleAlert as AlertCircle, Ban, TrendingDown, TrendingUp, ArrowLeftRight, CreditCard, ChevronRight } from 'lucide-react-native';
+import { supabase } from '../../lib/supabase';
+import { Select } from '../ui/Select';
+import { Input } from '../ui/Input';
+import { Button } from '../ui/Button';
+import { Badge } from '../ui/Badge';
+import { MarkPaidModal } from './MarkPaidModal';
+import { colors, spacing, typography, radius } from '../../constants/theme';
+import { formatCurrency, formatDate } from '../../utils/format';
+
+const { height: SCREEN_H } = Dimensions.get('window');
+
+/* ── helpers ──────────────────────────────────────────────────── */
+const INTERVAL_OPTIONS = [
+    { value: 'dia', label: 'Día(s)' },
+    { value: 'semana', label: 'Semana(s)' },
+    { value: 'mes', label: 'Mes(es)' },
+    { value: 'año', label: 'Año(s)' },
+];
+const CURRENCIES = [
+    { value: 'CLP', label: '🇨🇱 CLP' },
+    { value: 'USD', label: '🇺🇸 USD' },
+    { value: 'EUR', label: '🇪🇺 EUR' },
+    { value: 'ARS', label: '🇦🇷 ARS' },
+    { value: 'BRL', label: '🇧🇷 BRL' },
+    { value: 'MXN', label: '🇲🇽 MXN' },
+    { value: 'COP', label: '🇨🇴 COP' },
+    { value: 'PEN', label: '🇵🇪 PEN' },
+    { value: 'GBP', label: '🇬🇧 GBP' },
+];
+
+const STATUS_COLOR: Record<string, string> = {
+    pending: colors.warning, paid: colors.success,
+    cancelled: colors.textMuted, overdue: colors.error,
+};
+const STATUS_LABEL: Record<string, string> = {
+    pending: 'Pendiente', paid: 'Pagada',
+    cancelled: 'Cancelada', overdue: 'Vencida',
+};
+const STATUS_ICON: Record<string, React.ReactNode> = {
+    pending: <Clock size={13} color={colors.warning} />,
+    paid: <CheckCircle size={13} color={colors.success} />,
+    cancelled: <Ban size={13} color={colors.textMuted} />,
+    overdue: <AlertCircle size={13} color={colors.error} />,
+};
+
+function typeColor(item: any) {
+    const id = item.type_transaction_id ?? (item.type === 'IDD' ? 2 : item.type === 'TEC' ? 3 : item.type === 'GCC' ? 4 : 1);
+    if (id === 2) return colors.success;
+    if (id === 3) return colors.primary;
+    if (id === 4) return colors.warning;
+    return colors.error;
+}
+function typeIcon(item: any) {
+    const id = item.type_transaction_id ?? (item.type === 'IDD' ? 2 : item.type === 'TEC' ? 3 : item.type === 'GCC' ? 4 : 1);
+    const c = typeColor(item);
+    if (id === 2) return <TrendingUp size={18} color={c} />;
+    if (id === 3) return <ArrowLeftRight size={18} color={c} />;
+    if (id === 4) return <CreditCard size={18} color={c} />;
+    return <TrendingDown size={18} color={c} />;
+}
+
+function resolveAmount(item: any) {
+    return parseFloat(item.expense ?? item.income ?? item.amount ?? 0);
+}
+
+const INTERVAL_LABELS: Record<string, string> = {
+    dia: 'día(s)', semana: 'semana(s)', mes: 'mes(es)', año: 'año(s)',
+    daily: 'día(s)', weekly: 'semana(s)', monthly: 'mes(es)', annual: 'año(s)',
+};
+
+/* ── Section divider ─────────────────────────────────────────── */
+function SectionDiv({ label }: { label: string }) {
+    return (
+        <View style={s.secDiv}>
+            <View style={s.secLine} />
+            <Text style={s.secLabel}>{label}</Text>
+            <View style={s.secLine} />
+        </View>
+    );
+}
+
+/* ── Props ───────────────────────────────────────────────────── */
+interface Props {
+    visible: boolean;
+    item: any | null;
+    scheduledItems: any[];
+    onClose: () => void;
+    onUpdate: (id: string, payload: any) => Promise<{ data: any; error: any }>;
+    onDelete: (id: string) => Promise<{ error: any }>;
+    onUpdateScheduled: (id: string, payload: { real_amount: number; real_date: string; notes: string; status: string }) => Promise<any>;
+    onCancelScheduled: (id: string) => Promise<any>;
+}
+
+export function PlannedDetailSheet({
+    visible, item, scheduledItems, onClose,
+    onUpdate, onDelete, onUpdateScheduled, onCancelScheduled,
+}: Props) {
+    const slideAnim = useRef(new Animated.Value(SCREEN_H)).current;
+
+    /* ── edit state ─────────────────────────────────────────────── */
+    const [editing, setEditing] = useState(false);
+    const [saving, setSaving] = useState(false);
+    const [deleting, setDeleting] = useState(false);
+
+    const [description, setDescription] = useState('');
+    const [amount, setAmount] = useState('');
+    const [currency, setCurrency] = useState('CLP');
+    const [firtsPayment, setFirtsPayment] = useState('');
+    const [deadline, setDeadline] = useState('');
+    const [repeat, setRepeat] = useState(false);
+    const [every, setEvery] = useState('1');
+    const [interval, setInterval] = useState('mes');
+    const [ends, setEnds] = useState('');
+    const [comments, setComments] = useState('');
+
+    /* ── mark paid modal ─────────────────────────────────────────── */
+    const [markPaidItem, setMarkPaidItem] = useState<any>(null);
+
+    /* ── animation ───────────────────────────────────────────────── */
+    useEffect(() => {
+        if (visible) {
+            Animated.spring(slideAnim, { toValue: 0, useNativeDriver: true, damping: 20, stiffness: 180 }).start();
+        } else {
+            Animated.timing(slideAnim, { toValue: SCREEN_H, duration: 250, useNativeDriver: true }).start();
+        }
+    }, [visible]);
+
+    /* ── populate fields from item ───────────────────────────────── */
+    useEffect(() => {
+        if (item) {
+            setDescription(item.description ?? '');
+            setAmount(String(resolveAmount(item)));
+            setCurrency(item.currency ?? 'CLP');
+            setFirtsPayment(item.firts_payment ?? item.start_date ?? '');
+            setDeadline(item.deadline ?? item.end_date ?? '');
+            setRepeat(item.repeat ?? false);
+            setEvery(String(item.every ?? item.repeat_interval ?? 1));
+            setInterval(item.interval ?? item.repeat_type ?? 'mes');
+            setEnds(item.ends ? String(item.ends) : '');
+            setComments(item.comments ?? '');
+            setEditing(false);
+        }
+    }, [item?.id]);
+
+    if (!item) return null;
+
+    const amountVal = parseFloat(amount) || 0;
+    const tColor = typeColor(item);
+    const tIcon = typeIcon(item);
+    const catLabel = item.subcategory
+        ? `${item.subcategory.icon ?? ''} ${item.category?.name ?? ''} › ${item.subcategory.name}`.trim()
+        : item.category ? `${item.category.icon ?? ''} ${item.category.name}`.trim() : null;
+
+    const repLabel = item.repeat && (item.interval ?? item.repeat_type)
+        ? `Cada ${item.every ?? 1} ${INTERVAL_LABELS[item.interval ?? item.repeat_type] ?? item.interval ?? item.repeat_type}`
+        : null;
+
+    const pendingCount = scheduledItems.filter(s => s.status === 'pending').length;
+    const paidCount = scheduledItems.filter(s => s.status === 'paid').length;
+    const totalScheduled = scheduledItems.length;
+
+    /* ── handlers ────────────────────────────────────────────────── */
+    const handleSave = async () => {
+        setSaving(true);
+        const payload: any = {
+            description: description.trim() || '—',
+            comments: comments.trim() || null,
+            currency,
+            firts_payment: firtsPayment || null,
+            start_date: firtsPayment || null,
+            deadline: deadline || null,
+            end_date: deadline || null,
+            repeat,
+            every: parseInt(every) || 1,
+            interval: repeat ? interval : null,
+            repeat_type: repeat ? interval : 'none',
+            repeat_interval: parseInt(every) || 1,
+            ends: ends ? parseInt(ends) : null,
+        };
+        // update amount fields
+        const isIncome = item.type_transaction_id === 2 || item.type === 'IDD';
+        payload.amount = amountVal;
+        payload.expense = isIncome ? null : amountVal;
+        payload.income = isIncome ? amountVal : null;
+
+        const { error } = await onUpdate(item.id, payload);
+        setSaving(false);
+        if (error) Alert.alert('Error al guardar', error.message ?? String(error));
+        else setEditing(false);
+    };
+
+    const handleDelete = () => {
+        Alert.alert(
+            'Eliminar planificación',
+            `¿Eliminar "${item.description ?? 'esta planificación'}" y todas sus ${totalScheduled} cuotas programadas?`,
+            [
+                { text: 'Cancelar', style: 'cancel' },
+                {
+                    text: 'Eliminar todo',
+                    style: 'destructive',
+                    onPress: async () => {
+                        setDeleting(true);
+                        await onDelete(item.id);
+                        setDeleting(false);
+                        onClose();
+                    },
+                },
+            ]
+        );
+    };
+
+    const handleConfirmPaid = async (id: string, payload: { real_amount: number; real_date: string; notes: string }) => {
+        await onUpdateScheduled(id, { ...payload, status: 'paid' });
+    };
+
+    const handleCancelScheduled = (id: string) => {
+        Alert.alert('Cancelar cuota', '¿Cancelar esta cuota programada?', [
+            { text: 'No', style: 'cancel' },
+            { text: 'Cancelar cuota', style: 'destructive', onPress: () => onCancelScheduled(id) },
+        ]);
+    };
+
+    return (
+        <Modal visible={visible} transparent animationType="none" onRequestClose={onClose}>
+            <TouchableWithoutFeedback onPress={onClose}>
+                <View style={s.overlay} />
+            </TouchableWithoutFeedback>
+
+            <KeyboardAvoidingView
+                behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+                style={s.kvWrap}
+                pointerEvents="box-none"
+            >
+                <Animated.View style={[s.sheet, { transform: [{ translateY: slideAnim }] }]}>
+                    {/* ── Drag handle ─────────────────────────────────────── */}
+                    <View style={s.handle} />
+
+                    {/* ── Header ──────────────────────────────────────────── */}
+                    <View style={s.header}>
+                        <View style={[s.headerIconWrap, { backgroundColor: `${tColor}18` }]}>
+                            {tIcon}
+                        </View>
+                        <View style={{ flex: 1 }}>
+                            <Text style={s.headerTitle} numberOfLines={1}>
+                                {item.description ?? '—'}
+                            </Text>
+                            {item.type_planned?.name && (
+                                <Text style={s.headerSub}>{item.type_planned.name}</Text>
+                            )}
+                        </View>
+                        <View style={s.headerActions}>
+                            {!editing && (
+                                <TouchableOpacity style={s.headerBtn} onPress={() => setEditing(true)}>
+                                    <Edit3 size={16} color={colors.textSecondary} />
+                                </TouchableOpacity>
+                            )}
+                            <TouchableOpacity style={s.headerBtn} onPress={onClose}>
+                                <X size={18} color={colors.textMuted} />
+                            </TouchableOpacity>
+                        </View>
+                    </View>
+
+                    <ScrollView
+                        style={s.scroll}
+                        showsVerticalScrollIndicator={false}
+                        keyboardShouldPersistTaps="handled"
+                        contentContainerStyle={{ paddingBottom: spacing.xxl }}
+                    >
+                        {/* ── Summary row ───────────────────────────────────── */}
+                        {!editing && (
+                            <View style={s.summaryRow}>
+                                <View style={s.summaryItem}>
+                                    <Text style={s.summaryLabel}>Monto</Text>
+                                    <Text style={[s.summaryValue, { color: tColor }]}>
+                                        {formatCurrency(resolveAmount(item))}
+                                    </Text>
+                                    {item.currency && item.currency !== 'CLP' && (
+                                        <Text style={s.summaryCurrency}>{item.currency}</Text>
+                                    )}
+                                </View>
+                                {(item.firts_payment ?? item.start_date) && (
+                                    <View style={s.summaryItem}>
+                                        <Text style={s.summaryLabel}>Primer pago</Text>
+                                        <Text style={s.summaryValue}>{formatDate(item.firts_payment ?? item.start_date)}</Text>
+                                    </View>
+                                )}
+                                <View style={s.summaryItem}>
+                                    <Text style={s.summaryLabel}>Programadas</Text>
+                                    <Text style={s.summaryValue}>{paidCount}/{totalScheduled}</Text>
+                                    <Text style={s.summaryMeta}>{pendingCount} pend.</Text>
+                                </View>
+                            </View>
+                        )}
+
+                        {/* ── Tags row ──────────────────────────────────────── */}
+                        {!editing && (
+                            <View style={s.tagsRow}>
+                                {catLabel && <Badge label={catLabel} color={item.category?.color ?? colors.primary} />}
+                                {item.benefited && <Badge label={`👤 ${item.benefited.name}`} color={colors.textSecondary} />}
+                                {repLabel && (
+                                    <View style={s.metaItem}>
+                                        <Repeat size={11} color={colors.textMuted} />
+                                        <Text style={s.metaText}>{repLabel}</Text>
+                                    </View>
+                                )}
+                                {item.ends && (
+                                    <View style={s.metaItem}>
+                                        <Calendar size={11} color={colors.textMuted} />
+                                        <Text style={s.metaText}>{item.ends} veces</Text>
+                                    </View>
+                                )}
+                                {item.pac && <Badge label="PAC" color={colors.primary} />}
+                            </View>
+                        )}
+
+                        {/* ── Edit form ─────────────────────────────────────── */}
+                        {editing && (
+                            <View style={s.editForm}>
+                                <SectionDiv label="EDITAR PLANIFICACIÓN" />
+
+                                <View style={s.fieldWrap}>
+                                    <Text style={s.fieldLabel}>Monto</Text>
+                                    <View style={[s.amountInput, { borderColor: `${tColor}60` }]}>
+                                        <Text style={[s.amountPrefix, { color: tColor }]}>$</Text>
+                                        <TextInput
+                                            style={[s.amountText, { color: tColor }]}
+                                            value={amount}
+                                            onChangeText={setAmount}
+                                            keyboardType="decimal-pad"
+                                            selectTextOnFocus
+                                            placeholderTextColor={colors.textMuted}
+                                        />
+                                    </View>
+                                </View>
+
+                                <Select label="Moneda" value={currency} options={CURRENCIES} onChange={setCurrency} />
+
+                                <View style={s.fieldWrap}>
+                                    <Text style={s.fieldLabel}>Descripción</Text>
+                                    <TextInput
+                                        style={s.textInput}
+                                        value={description}
+                                        onChangeText={setDescription}
+                                        placeholder="Descripción..."
+                                        placeholderTextColor={colors.textMuted}
+                                        autoCapitalize="sentences"
+                                    />
+                                </View>
+
+                                <View style={s.fieldWrap}>
+                                    <Text style={s.fieldLabel}>Fecha primer pago</Text>
+                                    <View style={s.dateInput}>
+                                        <Calendar size={15} color={colors.textMuted} />
+                                        <TextInput
+                                            style={s.dateText}
+                                            value={firtsPayment}
+                                            onChangeText={setFirtsPayment}
+                                            placeholder="YYYY-MM-DD"
+                                            placeholderTextColor={colors.textMuted}
+                                            keyboardType="numeric"
+                                        />
+                                    </View>
+                                </View>
+
+                                <View style={s.fieldWrap}>
+                                    <Text style={s.fieldLabel}>Fecha límite (opcional)</Text>
+                                    <View style={s.dateInput}>
+                                        <Calendar size={15} color={colors.textMuted} />
+                                        <TextInput
+                                            style={s.dateText}
+                                            value={deadline}
+                                            onChangeText={setDeadline}
+                                            placeholder="YYYY-MM-DD"
+                                            placeholderTextColor={colors.textMuted}
+                                            keyboardType="numeric"
+                                        />
+                                    </View>
+                                </View>
+
+                                <View style={s.toggleRow}>
+                                    <Text style={s.fieldLabel}>Repetir</Text>
+                                    <Switch
+                                        value={repeat}
+                                        onValueChange={setRepeat}
+                                        trackColor={{ false: colors.border, true: `${colors.primary}80` }}
+                                        thumbColor={repeat ? colors.primary : colors.textMuted}
+                                    />
+                                </View>
+
+                                {repeat && (
+                                    <>
+                                        <View style={s.everyRow}>
+                                            <View style={{ flex: 1 }}>
+                                                <Input label="Cada" value={every} onChangeText={setEvery} keyboardType="number-pad" placeholder="1" />
+                                            </View>
+                                            <View style={{ flex: 2, marginLeft: spacing.sm }}>
+                                                <Select label="Intervalo" value={interval} options={INTERVAL_OPTIONS} onChange={setInterval} />
+                                            </View>
+                                        </View>
+                                        <View style={s.fieldWrap}>
+                                            <Text style={s.fieldLabel}>Termina después de (repeticiones)</Text>
+                                            <TextInput
+                                                style={s.textInput}
+                                                value={ends}
+                                                onChangeText={setEnds}
+                                                keyboardType="number-pad"
+                                                placeholder="Ej: 12"
+                                                placeholderTextColor={colors.textMuted}
+                                            />
+                                        </View>
+                                    </>
+                                )}
+
+                                <View style={s.fieldWrap}>
+                                    <Text style={s.fieldLabel}>Comentarios (opcional)</Text>
+                                    <TextInput
+                                        style={[s.textInput, { minHeight: 64, textAlignVertical: 'top', paddingTop: spacing.sm }]}
+                                        value={comments}
+                                        onChangeText={setComments}
+                                        placeholder="Notas..."
+                                        placeholderTextColor={colors.textMuted}
+                                        multiline
+                                        autoCapitalize="sentences"
+                                    />
+                                </View>
+
+                                <View style={s.editActions}>
+                                    <TouchableOpacity style={s.cancelEditBtn} onPress={() => setEditing(false)} disabled={saving}>
+                                        <Text style={s.cancelEditText}>Cancelar</Text>
+                                    </TouchableOpacity>
+                                    <TouchableOpacity style={[s.saveBtn, saving && { opacity: 0.6 }]} onPress={handleSave} disabled={saving}>
+                                        {saving
+                                            ? <ActivityIndicator color="#fff" size="small" />
+                                            : <><Save size={15} color="#fff" /><Text style={s.saveText}>Guardar</Text></>
+                                        }
+                                    </TouchableOpacity>
+                                </View>
+                            </View>
+                        )}
+
+                        {/* ── Scheduled transactions list ───────────────────── */}
+                        <SectionDiv label={`CUOTAS PROGRAMADAS (${totalScheduled})`} />
+
+                        {scheduledItems.length === 0 ? (
+                            <View style={s.emptyScheduled}>
+                                <Calendar size={28} color={colors.textMuted} />
+                                <Text style={s.emptyText}>No hay cuotas programadas</Text>
+                            </View>
+                        ) : (
+                            scheduledItems.map((sch: any) => {
+                                const sc = STATUS_COLOR[sch.status] ?? colors.textMuted;
+                                const sl = STATUS_LABEL[sch.status] ?? sch.status;
+                                const si = STATUS_ICON[sch.status] ?? null;
+                                const isPending = sch.status === 'pending';
+
+                                return (
+                                    <View key={sch.id} style={s.schCard}>
+                                        {/* Left accent bar */}
+                                        <View style={[s.schAccent, { backgroundColor: sc }]} />
+
+                                        <View style={s.schBody}>
+                                            <View style={s.schTop}>
+                                                <View style={{ flex: 1 }}>
+                                                    <View style={s.metaItem}>
+                                                        <Calendar size={12} color={colors.textMuted} />
+                                                        <Text style={s.schDate}>{formatDate(sch.planned_date)}</Text>
+                                                    </View>
+                                                    <Text style={[s.schAmount, { color: isPending ? colors.warning : sc }]}>
+                                                        {formatCurrency(parseFloat(sch.planned_amount ?? 0))}
+                                                    </Text>
+                                                </View>
+
+                                                <View style={s.schRight}>
+                                                    <View style={[s.statusPill, { backgroundColor: `${sc}18`, borderColor: `${sc}40` }]}>
+                                                        {si}
+                                                        <Text style={[s.statusText, { color: sc }]}>{sl}</Text>
+                                                    </View>
+                                                    {sch.real_amount != null && (
+                                                        <Text style={[s.schRealAmount, { color: colors.success }]}>
+                                                            Real: {formatCurrency(parseFloat(sch.real_amount))}
+                                                        </Text>
+                                                    )}
+                                                </View>
+                                            </View>
+
+                                            {sch.notes ? (
+                                                <Text style={s.schNotes} numberOfLines={1}>{sch.notes}</Text>
+                                            ) : null}
+
+                                            {isPending && (
+                                                <View style={s.schActions}>
+                                                    <TouchableOpacity style={s.payBtn} onPress={() => setMarkPaidItem(sch)}>
+                                                        <CheckCircle size={13} color="#fff" />
+                                                        <Text style={s.payBtnText}>Marcar pagada</Text>
+                                                    </TouchableOpacity>
+                                                    <TouchableOpacity style={s.cancelSchBtn} onPress={() => handleCancelScheduled(sch.id)}>
+                                                        <Ban size={13} color={colors.textMuted} />
+                                                    </TouchableOpacity>
+                                                </View>
+                                            )}
+                                        </View>
+                                    </View>
+                                );
+                            })
+                        )}
+
+                        {/* ── Delete planned ────────────────────────────────── */}
+                        <SectionDiv label="ZONA DE PELIGRO" />
+                        <TouchableOpacity
+                            style={[s.deleteBtn, deleting && { opacity: 0.6 }]}
+                            onPress={handleDelete}
+                            disabled={deleting}
+                        >
+                            {deleting
+                                ? <ActivityIndicator color={colors.error} size="small" />
+                                : <><Trash2 size={16} color={colors.error} /><Text style={s.deleteBtnText}>Eliminar planificación y todas sus cuotas</Text></>
+                            }
+                        </TouchableOpacity>
+                    </ScrollView>
+                </Animated.View>
+            </KeyboardAvoidingView>
+
+            <MarkPaidModal
+                visible={!!markPaidItem}
+                item={markPaidItem}
+                onClose={() => setMarkPaidItem(null)}
+                onConfirm={handleConfirmPaid}
+            />
+        </Modal>
+    );
+}
+
+/* ── Styles ─────────────────────────────────────────────────────── */
+const s = StyleSheet.create({
+    overlay: { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(0,0,0,0.6)' },
+    kvWrap: { flex: 1, justifyContent: 'flex-end', pointerEvents: 'box-none' } as any,
+    sheet: {
+        backgroundColor: colors.bgCard,
+        borderTopLeftRadius: radius.xl, borderTopRightRadius: radius.xl,
+        borderWidth: 1, borderBottomWidth: 0, borderColor: colors.border,
+        maxHeight: SCREEN_H * 0.93,
+    },
+    handle: { width: 40, height: 4, backgroundColor: colors.border, borderRadius: 2, alignSelf: 'center', marginTop: spacing.sm },
+
+    // Header
+    header: {
+        flexDirection: 'row', alignItems: 'center', gap: spacing.sm,
+        paddingHorizontal: spacing.lg, paddingVertical: spacing.md,
+        borderBottomWidth: 1, borderBottomColor: colors.border,
+    },
+    headerIconWrap: { width: 40, height: 40, borderRadius: radius.md, alignItems: 'center', justifyContent: 'center' },
+    headerTitle: { ...typography.h4, color: colors.textPrimary },
+    headerSub: { ...typography.caption, color: colors.textMuted, marginTop: 1 },
+    headerActions: { flexDirection: 'row', gap: spacing.xs },
+    headerBtn: { padding: spacing.xs, borderRadius: radius.sm, backgroundColor: colors.bgElevated, width: 32, height: 32, alignItems: 'center', justifyContent: 'center' },
+
+    scroll: { paddingHorizontal: spacing.lg, paddingTop: spacing.sm },
+
+    // Summary
+    summaryRow: {
+        flexDirection: 'row', gap: spacing.xs,
+        backgroundColor: colors.bgElevated, borderRadius: radius.lg,
+        borderWidth: 1, borderColor: colors.border,
+        padding: spacing.md, marginBottom: spacing.sm,
+    },
+    summaryItem: { flex: 1, alignItems: 'center' },
+    summaryLabel: { ...typography.caption, color: colors.textMuted, marginBottom: 2 },
+    summaryValue: { ...typography.body, color: colors.textPrimary, fontWeight: '700' },
+    summaryCurrency: { ...typography.caption, color: colors.textMuted },
+    summaryMeta: { ...typography.caption, color: colors.textMuted, fontSize: 10 },
+
+    // Tags
+    tagsRow: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs, marginBottom: spacing.sm, alignItems: 'center' },
+    metaItem: { flexDirection: 'row', alignItems: 'center', gap: 3 },
+    metaText: { ...typography.caption, color: colors.textMuted, fontSize: 11 },
+
+    // Section divider
+    secDiv: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, marginVertical: spacing.md },
+    secLine: { flex: 1, height: 1, backgroundColor: colors.border },
+    secLabel: { ...typography.caption, color: colors.textMuted, letterSpacing: 0.8, fontSize: 10 },
+
+    // Edit form
+    editForm: { marginBottom: spacing.sm },
+    fieldWrap: { marginBottom: spacing.md },
+    fieldLabel: { ...typography.label, color: colors.textSecondary, marginBottom: spacing.xs },
+    amountInput: {
+        flexDirection: 'row', alignItems: 'center', gap: spacing.xs,
+        backgroundColor: colors.bgInput, borderRadius: radius.md,
+        borderWidth: 1.5, paddingHorizontal: spacing.md, height: 52,
+    },
+    amountPrefix: { fontSize: 20, fontWeight: '700' },
+    amountText: { flex: 1, fontSize: 22, fontWeight: '700', paddingVertical: 0 },
+    textInput: {
+        backgroundColor: colors.bgInput, borderRadius: radius.md,
+        borderWidth: 1, borderColor: colors.border,
+        paddingHorizontal: spacing.md, height: 48,
+        ...typography.body, color: colors.textPrimary,
+    },
+    dateInput: {
+        flexDirection: 'row', alignItems: 'center', gap: spacing.sm,
+        backgroundColor: colors.bgInput, borderRadius: radius.md,
+        borderWidth: 1, borderColor: colors.border,
+        paddingHorizontal: spacing.md, height: 48,
+    },
+    dateText: { flex: 1, ...typography.body, color: colors.textPrimary },
+    toggleRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: spacing.md, paddingVertical: spacing.xs },
+    everyRow: { flexDirection: 'row', alignItems: 'flex-start' },
+    editActions: { flexDirection: 'row', gap: spacing.sm, marginTop: spacing.sm },
+    cancelEditBtn: {
+        flex: 1, height: 46, borderRadius: radius.md,
+        backgroundColor: colors.bgElevated, borderWidth: 1, borderColor: colors.border,
+        alignItems: 'center', justifyContent: 'center',
+    },
+    cancelEditText: { ...typography.body, color: colors.textSecondary, fontWeight: '600' },
+    saveBtn: {
+        flex: 2, height: 46, borderRadius: radius.md,
+        backgroundColor: colors.primary,
+        flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: spacing.xs,
+    },
+    saveText: { ...typography.body, color: '#fff', fontWeight: '700' },
+
+    // Scheduled cards
+    schCard: {
+        flexDirection: 'row', marginBottom: spacing.sm,
+        backgroundColor: colors.bgElevated, borderRadius: radius.md,
+        borderWidth: 1, borderColor: colors.border, overflow: 'hidden',
+    },
+    schAccent: { width: 3 },
+    schBody: { flex: 1, padding: spacing.md },
+    schTop: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.sm },
+    schDate: { ...typography.caption, color: colors.textMuted, marginBottom: 2 },
+    schAmount: { ...typography.body, fontWeight: '700', fontSize: 16 },
+    schRight: { alignItems: 'flex-end', gap: 4 },
+    statusPill: {
+        flexDirection: 'row', alignItems: 'center', gap: 3,
+        paddingHorizontal: spacing.sm, paddingVertical: 3,
+        borderRadius: radius.full, borderWidth: 1,
+    },
+    statusText: { ...typography.caption, fontWeight: '700', fontSize: 10 },
+    schRealAmount: { ...typography.caption, fontWeight: '600' },
+    schNotes: { ...typography.caption, color: colors.textMuted, marginTop: spacing.xs },
+    schActions: { flexDirection: 'row', gap: spacing.xs, marginTop: spacing.sm },
+    payBtn: {
+        flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
+        gap: spacing.xs, height: 34, borderRadius: radius.sm,
+        backgroundColor: colors.success,
+    },
+    payBtnText: { ...typography.caption, color: '#fff', fontWeight: '700', fontSize: 12 },
+    cancelSchBtn: {
+        width: 34, height: 34, borderRadius: radius.sm,
+        backgroundColor: colors.bgInput, borderWidth: 1, borderColor: colors.border,
+        alignItems: 'center', justifyContent: 'center',
+    },
+
+    // Empty scheduled
+    emptyScheduled: { alignItems: 'center', paddingVertical: spacing.xl, gap: spacing.sm },
+    emptyText: { ...typography.body, color: colors.textMuted },
+
+    // Delete button
+    deleteBtn: {
+        flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: spacing.sm,
+        paddingVertical: spacing.md, borderRadius: radius.md,
+        borderWidth: 1, borderColor: `${colors.error}40`,
+        backgroundColor: `${colors.error}0D`, marginBottom: spacing.lg,
+    },
+    deleteBtnText: { ...typography.body, color: colors.error, fontWeight: '600' },
+});
