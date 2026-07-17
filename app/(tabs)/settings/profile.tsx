@@ -3,11 +3,11 @@ import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Alert, KeyboardAv
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import { ArrowLeft, User, Mail, Phone, Calendar, Save, Camera } from 'lucide-react-native';
-import { useAuth } from '../../../context/AuthContext';
+import { useAuth } from '../../../src/context/AuthContext';
 import { supabase } from '../../../lib/supabase';
 import { Input } from '../../../components/ui/Input';
 import { Button } from '../../../components/ui/Button';
-import { colors, spacing, typography, radius } from '../../../constants/theme';
+import { colors, spacing, typography, radius } from '../../../src/constants/theme';
 
 export default function ProfileScreen() {
   const { user } = useAuth();
@@ -75,7 +75,7 @@ export default function ProfileScreen() {
               </View>
             )}
             <Input label="Nombre completo" value={fullName} onChangeText={setFullName} placeholder="Tu nombre" autoCapitalize="words" icon={<User size={18} color={colors.textMuted} />} />
-            <Input label="Correo electrónico" value={user?.email || ''} onChangeText={() => {}} editable={false} icon={<Mail size={18} color={colors.textMuted} />} />
+            <Input label="Correo electrónico" value={user?.email || ''} onChangeText={() => { }} editable={false} icon={<Mail size={18} color={colors.textMuted} />} />
             <Input label="Teléfono" value={phone} onChangeText={setPhone} placeholder="+56 9 1234 5678" keyboardType="phone-pad" icon={<Phone size={18} color={colors.textMuted} />} />
             <Input label="Fecha de nacimiento" value={birthday} onChangeText={setBirthday} placeholder="YYYY-MM-DD" icon={<Calendar size={18} color={colors.textMuted} />} />
             <Button title="Guardar cambios" onPress={handleSaveProfile} loading={loading} icon={<Save size={16} color="#fff" />} />

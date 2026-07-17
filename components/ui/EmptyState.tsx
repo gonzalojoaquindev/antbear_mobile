@@ -1,6 +1,6 @@
 import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
-import { colors, spacing, typography } from '../../constants/theme';
+import { colors, spacing, typography } from '../../src/constants/theme';
 
 interface EmptyStateProps { icon?: React.ReactNode; title: string; subtitle?: string; action?: React.ReactNode; }
 

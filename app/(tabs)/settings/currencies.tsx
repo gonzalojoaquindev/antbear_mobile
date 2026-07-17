@@ -8,7 +8,7 @@ import { Button } from '../../../components/ui/Button';
 import { BottomSheet } from '../../../components/ui/BottomSheet';
 import { Input } from '../../../components/ui/Input';
 import { EmptyState } from '../../../components/ui/EmptyState';
-import { colors, spacing, typography, radius } from '../../../constants/theme';
+import { colors, spacing, typography, radius } from '../../../src/constants/theme';
 
 const DEFAULT_CURRENCIES = [
   { code: 'USD', name: 'Dólar estadounidense', symbol: '$', flag: '🇺🇸' },

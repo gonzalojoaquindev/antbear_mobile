@@ -8,27 +8,31 @@ import {
     X, Calendar, CircleCheck as CheckCircle, DollarSign, FileText,
     Check, ChevronDown, Wallet,
 } from 'lucide-react-native';
-import { colors, spacing, typography, radius } from '../../constants/theme';
-import { formatCurrency, formatDate } from '../../utils/format';
+import { colors, spacing, typography, radius } from '../../src/constants/theme';
+import { formatCurrency, formatDate } from '../../src/utils/format';
+
 
 interface ScheduledItem {
     id: string;
-    planned_date: string;
-    planned_amount: number | string;
+    scheduled_date: string;
+    amount: number | string;
     real_amount?: number | string | null;
     real_date?: string | null;
     status: string;
     notes?: string | null;
     // Direct fields from backend
-    description?: string;
-    category?: string;
+    title?: string;
+    category_name?: string;
     category_icon?: string;
     origin_account_id?: string | number | null;
-    origin_account?: string;
-    benefited?: string;
+    origin_account_name?: string;
+    benefited_name?: string;
     type_transaction_id?: number;
     // Legacy nested structure support
-    planned?: { description?: string; type?: string; category?: { name?: string; color?: string; icon?: string } } | null;
+    planned?: { title?: string; type?: string; category?: { name?: string; color?: string; icon?: string } } | null;
+    benefited_id: string;
+    subcategory_id: string;
+    category_id: string;
 }
 
 interface Props {
@@ -39,6 +43,7 @@ interface Props {
     onClose: () => void;
     onConfirm: (id: string, payload: { real_amount: number; real_date: string; notes: string; real_account_id?: string | null }) => Promise<void>;
 }
+
 
 const STATUS_COLORS: Record<string, string> = {
     pending: colors.warning,
@@ -53,10 +58,10 @@ const STATUS_LABELS: Record<string, string> = {
     overdue: 'Vencida',
 };
 
-const DEBIT_TYPE_IDS = [1, 3, 4];
+const DEBIT_TYPE_IDS = ['DEB', 'AHO', 'EFE'];
 function isDebitAccount(a: any) {
-    if (!a.type_id) return true;
-    return DEBIT_TYPE_IDS.includes(a.type_id);
+    if (!a.code) return true;
+    return DEBIT_TYPE_IDS.includes(a.code);
 }
 
 function PickerModal({ visible, title, onClose, children }: { visible: boolean; title: string; onClose: () => void; children: React.ReactNode }) {
@@ -117,8 +122,7 @@ function AccountField({ value, placeholder, onPress, error }: { value: string; p
 }
 
 export function MarkPaidModal({ visible, item, accounts, accountsLoading, onClose, onConfirm }: Props) {
-    const plannedAmount = parseFloat(String(item?.planned_amount ?? 0)) || 0;
-
+    const plannedAmount = parseFloat(String(item?.amount ?? 0)) || 0;
     const [realAmount, setRealAmount] = useState('');
     const [realDate, setRealDate] = useState('');
     const [realAccountId, setRealAccountId] = useState('');
@@ -128,14 +132,22 @@ export function MarkPaidModal({ visible, item, accounts, accountsLoading, onClos
     const [accountError, setAccountError] = useState('');
     const [showAccountPicker, setShowAccountPicker] = useState(false);
 
+
+
+
+
+
+
+
     /*  const debitAccounts = accounts.filter(isDebitAccount); */
+    /*   console.log('Debit accounts for MarkPaidModal:', accounts?.filter(isDebitAccount)); */
     const debitAccounts = accounts?.filter(isDebitAccount) || [];
 
     useEffect(() => {
         if (visible && item) {
             const plannedAccountId = item.origin_account_id ? String(item.origin_account_id) : '';
-            const plannedAccountByName = item.origin_account
-                ? debitAccounts.find((a: any) => a.name === item.origin_account)?.id
+            const plannedAccountByName = item.origin_account_name
+                ? debitAccounts.find((a: any) => a.name === item.origin_account_name)?.id
                 : '';
             setRealAmount(String(plannedAmount));
             setRealDate(new Date().toISOString().split('T')[0]);
@@ -147,6 +159,10 @@ export function MarkPaidModal({ visible, item, accounts, accountsLoading, onClos
     }, [visible, item?.id, accounts?.length]);
 
     if (!item) return null;
+
+    const benefited_id = item.benefited_id ?? '—';
+    const subcategory_id = item.subcategory_id ?? '-'
+    const category_id = item.category_id ?? '-'
 
     const parsedAmount = parseFloat(realAmount.replace(',', '.')) || 0;
     const diff = parsedAmount - plannedAmount;
@@ -171,24 +187,43 @@ export function MarkPaidModal({ visible, item, accounts, accountsLoading, onClos
         }
         setLoading(true);
         try {
-            console.log('Confirming with values:', { real_amount: val, real_date: new Date(realDate + 'T12:00:00').toISOString(), notes, real_account_id: realAccountId || null });
-            await onConfirm(item.id, {
-                real_amount: val,
-                real_date: new Date(realDate + 'T12:00:00').toISOString(),
+
+            const payload: any = {
+                benefited_id: benefited_id,
+                currency_id: 'd78be6db-39d2-4ca5-9ce6-3b793313f083',
+                subcategory_id: subcategory_id,
+                category_id,
+                origin_account_id: realAccountId || null,
+                destination_account_id: null,
+                type_id: item.type_transaction_id,
+                scheduled_id: item.id,
                 notes: notes.trim(),
-                real_account_id: realAccountId || null,
-            });
+                title: item.title,
+                scheduled: 1,
+                execution_date: new Date(realDate + 'T12:00:00').toISOString(),
+                amount: val,
+            }
+            /*  await onConfirm(item.id, {
+                 real_amount: val,
+                 real_date: new Date(realDate + 'T12:00:00').toISOString(),
+                 notes: notes.trim(),
+                 real_account_id: realAccountId || null,
+             }); */
+
+            await onConfirm(item.id, payload)
             onClose();
+            console.log('payload enviado desde programada a transacciones: ', payload)
         } finally {
             setLoading(false);
         }
     };
 
-    const desc = item.description ?? item.planned?.description ?? '—';
+    const desc = item.title ?? item.planned?.title ?? '—';
     const catIcon = item.category_icon ?? item.planned?.category?.icon ?? '';
-    const catName = item.category ?? item.planned?.category?.name ?? '';
-    const originAccount = item.origin_account ?? '—';
-    const benefited = item.benefited ?? '—';
+    const catName = item.category_name ?? item.planned?.category?.name ?? '';
+    const benefited = item.benefited_name ?? '';
+    const originAccount = item.origin_account_name ?? '—';
+
     const statusColor = STATUS_COLORS[item.status] ?? colors.textMuted;
     const statusLabel = STATUS_LABELS[item.status] ?? item.status;
     const realAccount = debitAccounts.find((a: any) => String(a.id) === String(realAccountId));
@@ -248,7 +283,7 @@ export function MarkPaidModal({ visible, item, accounts, accountsLoading, onClos
                                 <View style={s.summaryDivider} />
                                 <View>
                                     <Text style={s.summaryAmountLabel}>Fecha planificada</Text>
-                                    <Text style={s.summaryAmount}>{formatDate(item.planned_date)}</Text>
+                                    <Text style={s.summaryAmount}>{formatDate(item.scheduled_date)}</Text>
                                 </View>
                             </View>
                         </View>

@@ -1,5 +1,5 @@
 import { Stack } from 'expo-router';
-import { colors } from '../../../constants/theme';
+import { colors } from '../../../src/constants/theme';
 
 export default function SettingsLayout() {
   return (

@@ -2,33 +2,45 @@ import React, { useState } from 'react';
 import { View, Text, StyleSheet, FlatList, TouchableOpacity, RefreshControl, Alert } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Plus, ArrowDownLeft, ArrowUpRight, ArrowRightLeft } from 'lucide-react-native';
-import { useTransactions } from '../../hooks/useTransactions';
-import { useAccounts } from '../../hooks/useAccounts';
-import { useCategories } from '../../hooks/useCategories';
+import { useLocalTransactions } from '@/src/hooks/local/useLocalTransactions';
+import { useLocalAccounts } from '../../src/hooks/local/useLocalAccounts';
+import { useLocalCategories } from '../../src/hooks/local/useLocalCategories';
+import { useLocalBenefited } from '@/src/hooks/local/useLocalBenefited';
+import { useLocalSubcategories } from '@/src/hooks/local/useLocalSubcategories';
+import { useLocalCurrencies } from '@/src/hooks/local/useLocalCurrencies';
 import { Card } from '../../components/ui/Card';
 import { BottomSheet } from '../../components/ui/BottomSheet';
 import { EmptyState } from '../../components/ui/EmptyState';
 import { Button } from '../../components/ui/Button';
 import { TransactionItem } from '../../components/transactions/TransactionItem';
 import { NewTransactionForm } from '../../components/transactions/NewTransactionForm';
-import { colors, spacing, typography, radius } from '../../constants/theme';
-import { formatCurrency, formatDate, getTransactionLabel, getTransactionColor } from '../../utils/format';
+import { colors, spacing, typography, radius } from '../../src/constants/theme';
+import { formatCurrency, formatDate, getTransactionLabel, getTransactionColor } from '../../src/utils/format';
 
-const TYPE_FILTERS = [
-  { value: '', label: 'Todos' }, { value: 'IDD', label: 'Ingresos' }, { value: 'GCD', label: 'Gastos' },
-  { value: 'TEC', label: 'Transf.' }, { value: 'ADC', label: 'Adelantos' }, { value: 'GCC', label: 'Crédito' }, { value: 'PCD', label: 'Pago créd.' },
-];
+
 
 export default function TransactionsScreen() {
-  const [filterType, setFilterType] = useState('');
+
   const [showNewTx, setShowNewTx] = useState(false);
   const [selectedTx, setSelectedTx] = useState<any>(null);
   const [refreshing, setRefreshing] = useState(false);
 
-  const filters = filterType ? { type: filterType } : {};
-  const { transactions, loading, fetchTransactions, createTransaction, updateTransaction, deleteTransaction } = useTransactions(filters);
-  const { accounts, fetchAccounts } = useAccounts();
-  const { categories } = useCategories();
+  // Y el estado del filtro pasa a ser id:
+  const [filterType, setFilterType] = useState('');
+  const filters = filterType ? { type_id: filterType } : {};  // 👈 type_id, no type
+  const { transactions, transactionTypes, loading, fetchTransactions, createTransaction, updateTransaction, deleteTransaction } = useLocalTransactions(filters);
+  const { accounts, fetchAccounts } = useLocalAccounts();
+  const { currencies } = useLocalCurrencies();
+  const { benefited } = useLocalBenefited();
+  const { categories } = useLocalCategories();
+  const { subcategories } = useLocalSubcategories();
+
+
+
+  const typeFilters = [
+    { value: '', label: 'Todos' },
+    ...transactionTypes.map(t => ({ value: t.id, label: t.name }))
+  ];
 
   const onRefresh = async () => { setRefreshing(true); await fetchTransactions(); setRefreshing(false); };
 
@@ -56,6 +68,7 @@ export default function TransactionsScreen() {
   const isExpense = (t: any) => [1, 4, 5, 6].includes(getTypeId(t)) || ['GCD', 'GCC', 'PCD', 'GASTO'].includes(getTypeCode(t));
   const totalIncome = transactions.filter(isIncome).reduce((s: number, t: any) => s + getAmount(t), 0);
   const totalExpense = transactions.filter(isExpense).reduce((s: number, t: any) => s + getAmount(t), 0);
+
 
   return (
     <SafeAreaView style={styles.root} edges={['top']}>
@@ -85,11 +98,20 @@ export default function TransactionsScreen() {
       </View>
 
       <FlatList
-        horizontal data={TYPE_FILTERS} keyExtractor={i => i.value}
-        showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filtersRow}
+        horizontal
+        data={typeFilters}
+        keyExtractor={i => i.value}
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={styles.filtersRow}
+        style={{ flexGrow: 0 }}
         renderItem={({ item }) => (
-          <TouchableOpacity style={[styles.filterChip, filterType===item.value && styles.filterChipActive]} onPress={() => setFilterType(item.value)}>
-            <Text style={[styles.filterChipText, filterType===item.value && styles.filterChipTextActive]}>{item.label}</Text>
+          <TouchableOpacity
+            style={[styles.filterChip, filterType === item.value && styles.filterChipActive]}
+            onPress={() => setFilterType(item.value)}
+          >
+            <Text style={[styles.filterChipText, filterType === item.value && styles.filterChipTextActive]}>
+              {item.label}
+            </Text>
           </TouchableOpacity>
         )}
       />
@@ -103,7 +125,7 @@ export default function TransactionsScreen() {
       />
 
       <BottomSheet visible={showNewTx} onClose={() => setShowNewTx(false)} title="Nueva transacción" snapPoint={0.92}>
-        <NewTransactionForm accounts={accounts} categories={categories} onSubmit={createTransaction} onClose={() => { setShowNewTx(false); fetchAccounts(); }} />
+        <NewTransactionForm subcategories={subcategories} benefited={benefited} accounts={accounts} categories={categories} currencies={currencies} transactionTypes={transactionTypes} onSubmit={createTransaction} onClose={() => { setShowNewTx(false); fetchAccounts(); }} />
       </BottomSheet>
 
       <BottomSheet visible={!!selectedTx} onClose={() => setSelectedTx(null)} title="Editar movimiento" snapPoint={0.92}>
@@ -111,7 +133,11 @@ export default function TransactionsScreen() {
           <View>
             <NewTransactionForm
               accounts={accounts}
+              transactionTypes={transactionTypes}
+              benefited={benefited}
               categories={categories}
+              subcategories={subcategories}
+              currencies={currencies}
               initialValues={selectedTx}
               submitTitle="Guardar cambios"
               onSubmit={handleUpdate}
@@ -133,7 +159,7 @@ function TransactionDetail({ tx, onDelete }: any) {
         <Text style={[styles.txDetailType, { color: txColor }]}>{getTransactionLabel(tx.type)}</Text>
         <Text style={styles.txDetailAmount}>{formatCurrency(tx.amount)}</Text>
       </View>
-      <DetailRow label="Descripción" value={tx.description || '—'} />
+      <DetailRow label="Titulo" value={tx.title || '—'} />
       <DetailRow label="Cuenta" value={tx.account?.name} />
       {tx.destination_account && <DetailRow label="Destino" value={tx.destination_account.name} />}
       {tx.category && <DetailRow label="Categoría" value={tx.category.name} />}
@@ -163,8 +189,21 @@ const styles = StyleSheet.create({
   summaryDivider: { width: 1, backgroundColor: colors.border },
   summaryValue: { ...typography.h4, fontSize: 14 },
   summaryLabel: { ...typography.caption, color: colors.textMuted },
-  filtersRow: { paddingHorizontal: spacing.lg, paddingBottom: spacing.sm, gap: spacing.xs },
-  filterChip: { paddingHorizontal: spacing.md, paddingVertical: spacing.xs, borderRadius: radius.full, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.bgCard },
+  filtersRow: {
+    paddingHorizontal: spacing.lg,
+    paddingBottom: spacing.sm,
+    gap: spacing.xs,
+    alignItems: 'center',  // 👈 esto evita que los chips se estiren verticalmente
+  },
+  filterChip: {
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.xs,
+    borderRadius: radius.full,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.bgCard,
+    alignSelf: 'flex-start',  // 👈
+  },
   filterChipActive: { backgroundColor: `${colors.primary}20`, borderColor: colors.primary },
   filterChipText: { ...typography.label, color: colors.textMuted },
   filterChipTextActive: { color: colors.primary },

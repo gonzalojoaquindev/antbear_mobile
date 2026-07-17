@@ -1,32 +1,47 @@
 import React, { useState } from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity, RefreshControl } from 'react-native';
+import { Alert, View, Text, StyleSheet, ScrollView, TouchableOpacity, RefreshControl, Button } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Bell, TrendingUp, TrendingDown, Wallet, Plus } from 'lucide-react-native';
-import { useAuth } from '../../context/AuthContext';
-import { useAccounts } from '../../hooks/useAccounts';
-import { useTransactions } from '../../hooks/useTransactions';
-import { useCategories } from '../../hooks/useCategories';
+import { CategoryChartCard } from '../../components/charts/CategoryChartCard';
+import { useAuth } from '../../src/context/AuthContext';
+import { useLocalAccounts } from '@/src/hooks/local/useLocalAccounts';
+import { useLocalTransactions } from '@/src/hooks/local/useLocalTransactions';
+import { useLocalCategories } from '@/src/hooks/local/useLocalCategories';
+import { useLocalBenefited } from '@/src/hooks/local/useLocalBenefited';
 import { Card } from '../../components/ui/Card';
 import { BottomSheet } from '../../components/ui/BottomSheet';
 import { TransactionItem } from '../../components/transactions/TransactionItem';
 import { NewTransactionForm } from '../../components/transactions/NewTransactionForm';
 import { EmptyState } from '../../components/ui/EmptyState';
-import { colors, spacing, typography, radius } from '../../constants/theme';
-import { formatCurrency } from '../../utils/format';
+import { colors, spacing, typography, radius } from '../../src/constants/theme';
+import { formatCurrency } from '../../src/utils/format';
+import { useLocalSubcategories } from '@/src/hooks/local/useLocalSubcategories';
+
+
 
 export default function DashboardScreen() {
   const insets = useSafeAreaInsets();
   const { user } = useAuth();
-  const { accounts, totals, fetchAccounts } = useAccounts();
-  const { transactions, fetchTransactions, createTransaction } = useTransactions({ limit: 10 });
-  const { categories } = useCategories();
+  const { accounts, totals, fetchAccounts } = useLocalAccounts();
+  const { transactions, transactionTypes, fetchTransactions, createTransaction } = useLocalTransactions({ limit: 10 });
+  // Sin límite: el gráfico de categorías necesita el histórico completo, no solo los últimos 10.
+  const { transactions: allTransactions, fetchTransactions: fetchAllTransactions } = useLocalTransactions({ limit: 10000 });
+  const { subcategories } = useLocalSubcategories();
+  const { categories } = useLocalCategories();
+  const { benefited } = useLocalBenefited();
   const [showNewTx, setShowNewTx] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
 
   const onRefresh = async () => {
     setRefreshing(true);
-    await Promise.all([fetchAccounts(), fetchTransactions()]);
+    await Promise.all([fetchAccounts(), fetchTransactions(), fetchAllTransactions()]);
     setRefreshing(false);
+  };
+
+  const handleCreateTransaction = async (payload: any) => {
+    const result = await createTransaction(payload);
+    if (!result.error) await fetchAllTransactions();
+    return result;
   };
 
   const userName = (user?.user_metadata?.full_name as string)?.split(' ')[0] || 'Usuario';
@@ -85,6 +100,10 @@ export default function DashboardScreen() {
             <Text style={[styles.statValue, { color: colors.error }]}>{formatCurrency(totalExpense)}</Text>
           </Card>
         </View>
+        <View style={styles.section}>
+          <CategoryChartCard transactions={allTransactions} />
+        </View>
+
 
         <View style={styles.section}>
           <Text style={styles.sectionTitle}>Cuentas</Text>
@@ -123,7 +142,7 @@ export default function DashboardScreen() {
       </TouchableOpacity>
 
       <BottomSheet visible={showNewTx} onClose={() => setShowNewTx(false)} title="Nueva transacción" snapPoint={0.92}>
-        <NewTransactionForm accounts={accounts} categories={categories} onSubmit={createTransaction} onClose={() => { setShowNewTx(false); fetchAccounts(); }} />
+        <NewTransactionForm subcategories={subcategories} benefited={benefited} accounts={accounts} categories={categories} transactionTypes={transactionTypes} onSubmit={handleCreateTransaction} onClose={() => { setShowNewTx(false); fetchAccounts(); }} />
       </BottomSheet>
     </SafeAreaView>
   );

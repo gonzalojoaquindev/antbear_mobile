@@ -1,0 +1,2 @@
+El modelo del usaurio es el siguinete:
+- En sqlite no existe una tabla users, en vez de eso cada tabla que tiene registros personalizados tiene una columna users_id con la cual se filtra la tabla con el usario que tenga la sesión activa en la app

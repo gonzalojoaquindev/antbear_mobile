@@ -6,8 +6,8 @@ import {
   User, Coins, Tag, Users, Building2,
   ChevronRight, LogOut, Wallet,
 } from 'lucide-react-native';
-import { useAuth } from '../../../context/AuthContext';
-import { colors, spacing, typography, radius } from '../../../constants/theme';
+import { useAuth } from '../../../src/context/AuthContext';
+import { colors, spacing, typography, radius } from '../../../src/constants/theme';
 
 const MENU_ITEMS = [
   {

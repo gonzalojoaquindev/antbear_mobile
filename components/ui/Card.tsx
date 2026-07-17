@@ -1,6 +1,6 @@
 import React from 'react';
 import { View, StyleSheet, ViewStyle } from 'react-native';
-import { colors, radius, spacing } from '../../constants/theme';
+import { colors, radius, spacing } from '../../src/constants/theme';
 
 interface CardProps { children: React.ReactNode; style?: ViewStyle; elevated?: boolean; padding?: boolean; }
 

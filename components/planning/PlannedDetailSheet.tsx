@@ -11,8 +11,8 @@ import { Input } from '../ui/Input';
 import { Button } from '../ui/Button';
 import { Badge } from '../ui/Badge';
 import { MarkPaidModal } from './MarkPaidModal';
-import { colors, spacing, typography, radius } from '../../constants/theme';
-import { formatCurrency, formatDate } from '../../utils/format';
+import { colors, spacing, typography, radius } from '../../src/constants/theme';
+import { formatCurrency, formatDate } from '../../src/utils/format';
 
 const { height: SCREEN_H } = Dimensions.get('window');
 
@@ -51,18 +51,19 @@ const STATUS_ICON: Record<string, React.ReactNode> = {
 };
 
 function typeColor(item: any) {
-    const id = item.type_transaction_id ?? (item.type === 'IDD' ? 2 : item.type === 'TEC' ? 3 : item.type === 'GCC' ? 4 : 1);
-    if (id === 2) return colors.success;
-    if (id === 3) return colors.primary;
-    if (id === 4) return colors.warning;
-    return colors.error;
+    const code = item.type_transaction_code ?? item.type;
+    if (code === 'IDD') return colors.success;
+    if (code === 'TEC') return colors.primary;
+    if (code === 'GCC') return colors.warning;
+    return colors.error; // GCD u otros
 }
+
 function typeIcon(item: any) {
-    const id = item.type_transaction_id ?? (item.type === 'IDD' ? 2 : item.type === 'TEC' ? 3 : item.type === 'GCC' ? 4 : 1);
+    const code = item.type_transaction_code ?? item.type;
     const c = typeColor(item);
-    if (id === 2) return <TrendingUp size={18} color={c} />;
-    if (id === 3) return <ArrowLeftRight size={18} color={c} />;
-    if (id === 4) return <CreditCard size={18} color={c} />;
+    if (code === 'IDD') return <TrendingUp size={18} color={c} />;
+    if (code === 'TEC') return <ArrowLeftRight size={18} color={c} />;
+    if (code === 'GCC') return <CreditCard size={18} color={c} />;
     return <TrendingDown size={18} color={c} />;
 }
 
@@ -96,11 +97,15 @@ interface Props {
     onDelete: (id: string) => Promise<{ error: any }>;
     onUpdateScheduled: (id: string, payload: { real_amount: number; real_date: string; notes: string; status: string }) => Promise<any>;
     onCancelScheduled: (id: string) => Promise<any>;
+    accounts?: any[];
+    accountsLoading?: boolean;
+
 }
 
 export function PlannedDetailSheet({
     visible, item, scheduledItems, onClose,
-    onUpdate, onDelete, onUpdateScheduled, onCancelScheduled,
+    onUpdate, onDelete, onUpdateScheduled, onCancelScheduled, accounts,
+    accountsLoading,
 }: Props) {
     const slideAnim = useRef(new Animated.Value(SCREEN_H)).current;
 
@@ -109,16 +114,17 @@ export function PlannedDetailSheet({
     const [saving, setSaving] = useState(false);
     const [deleting, setDeleting] = useState(false);
 
-    const [description, setDescription] = useState('');
+    const [title, setTitle] = useState('');
+    const [notes, setNotes] = useState('');
     const [amount, setAmount] = useState('');
     const [currency, setCurrency] = useState('CLP');
-    const [firtsPayment, setFirtsPayment] = useState('');
+    const [firstPayment, setFirstPayment] = useState('');
     const [deadline, setDeadline] = useState('');
-    const [repeat, setRepeat] = useState(false);
+    const [is_recurrent, setIs_recurrent] = useState(false);
     const [every, setEvery] = useState('1');
     const [interval, setInterval] = useState('mes');
     const [ends, setEnds] = useState('');
-    const [comments, setComments] = useState('');
+
 
     /* ── mark paid modal ─────────────────────────────────────────── */
     const [markPaidItem, setMarkPaidItem] = useState<any>(null);
@@ -135,16 +141,16 @@ export function PlannedDetailSheet({
     /* ── populate fields from item ───────────────────────────────── */
     useEffect(() => {
         if (item) {
-            setDescription(item.description ?? '');
+            setTitle(item.title ?? '');
             setAmount(String(resolveAmount(item)));
             setCurrency(item.currency ?? 'CLP');
-            setFirtsPayment(item.firts_payment ?? item.start_date ?? '');
+            setFirstPayment(item.first_payment ?? '');
             setDeadline(item.deadline ?? item.end_date ?? '');
-            setRepeat(item.repeat ?? false);
-            setEvery(String(item.every ?? item.repeat_interval ?? 1));
+            setIs_recurrent(item.is_recurrent ?? false);
+            setEvery(String(item.every ?? 1));
             setInterval(item.interval ?? item.repeat_type ?? 'mes');
             setEnds(item.ends ? String(item.ends) : '');
-            setComments(item.comments ?? '');
+            setNotes(item.notes ?? '');
             setEditing(false);
         }
     }, [item?.id]);
@@ -158,7 +164,7 @@ export function PlannedDetailSheet({
         ? `${item.subcategory.icon ?? ''} ${item.category?.name ?? ''} › ${item.subcategory.name}`.trim()
         : item.category ? `${item.category.icon ?? ''} ${item.category.name}`.trim() : null;
 
-    const repLabel = item.repeat && (item.interval ?? item.repeat_type)
+    const repLabel = item.is_recurrent && (item.interval ?? item.repeat_type)
         ? `Cada ${item.every ?? 1} ${INTERVAL_LABELS[item.interval ?? item.repeat_type] ?? item.interval ?? item.repeat_type}`
         : null;
 
@@ -170,17 +176,15 @@ export function PlannedDetailSheet({
     const handleSave = async () => {
         setSaving(true);
         const payload: any = {
-            description: description.trim() || '—',
-            comments: comments.trim() || null,
+            title: title.trim() || '—',
+            notes: notes.trim() || null,
             currency,
-            firts_payment: firtsPayment || null,
-            start_date: firtsPayment || null,
+            first_payment: firstPayment || null,
             deadline: deadline || null,
             end_date: deadline || null,
-            repeat,
+            is_recurrent,
             every: parseInt(every) || 1,
-            interval: repeat ? interval : null,
-            repeat_type: repeat ? interval : 'none',
+            interval: interval || null,
             repeat_interval: parseInt(every) || 1,
             ends: ends ? parseInt(ends) : null,
         };
@@ -190,7 +194,8 @@ export function PlannedDetailSheet({
         payload.expense = isIncome ? null : amountVal;
         payload.income = isIncome ? amountVal : null;
 
-        const { error } = await onUpdate(item.id, payload);
+        const id = item.id ?? item.id;
+        const { error } = await onUpdate(id, payload);
         setSaving(false);
         if (error) Alert.alert('Error al guardar', error.message ?? String(error));
         else setEditing(false);
@@ -199,7 +204,7 @@ export function PlannedDetailSheet({
     const handleDelete = () => {
         Alert.alert(
             'Eliminar planificación',
-            `¿Eliminar "${item.description ?? 'esta planificación'}" y todas sus ${totalScheduled} cuotas programadas?`,
+            `¿Eliminar "${item.title ?? 'esta planificación'}" y todas sus ${totalScheduled} cuotas programadas?`,
             [
                 { text: 'Cancelar', style: 'cancel' },
                 {
@@ -207,7 +212,8 @@ export function PlannedDetailSheet({
                     style: 'destructive',
                     onPress: async () => {
                         setDeleting(true);
-                        await onDelete(item.id);
+                        const id = item.id ?? item.id;
+                        await onDelete(id);
                         setDeleting(false);
                         onClose();
                     },
@@ -226,6 +232,7 @@ export function PlannedDetailSheet({
             { text: 'Cancelar cuota', style: 'destructive', onPress: () => onCancelScheduled(id) },
         ]);
     };
+    console.log('PlannedDetailSheet item:', JSON.stringify(item, null, 2));
 
     return (
         <Modal visible={visible} transparent animationType="none" onRequestClose={onClose}>
@@ -249,10 +256,10 @@ export function PlannedDetailSheet({
                         </View>
                         <View style={{ flex: 1 }}>
                             <Text style={s.headerTitle} numberOfLines={1}>
-                                {item.description ?? '—'}
+                                {item.title ?? '—'}
                             </Text>
-                            {item.type_planned?.name && (
-                                <Text style={s.headerSub}>{item.type_planned.name}</Text>
+                            {!!item.type_planned_name && (
+                                <Text style={s.headerSub}>{item.type_planned_name}</Text>
                             )}
                         </View>
                         <View style={s.headerActions}>
@@ -285,10 +292,10 @@ export function PlannedDetailSheet({
                                         <Text style={s.summaryCurrency}>{item.currency}</Text>
                                     )}
                                 </View>
-                                {(item.firts_payment ?? item.start_date) && (
+                                {(item.first_payment) && (
                                     <View style={s.summaryItem}>
                                         <Text style={s.summaryLabel}>Primer pago</Text>
-                                        <Text style={s.summaryValue}>{formatDate(item.firts_payment ?? item.start_date)}</Text>
+                                        <Text style={s.summaryValue}>{formatDate(item.first_payment ?? item.start_date)}</Text>
                                     </View>
                                 )}
                                 <View style={s.summaryItem}>
@@ -303,14 +310,14 @@ export function PlannedDetailSheet({
                         {!editing && (
                             <View style={s.tagsRow}>
                                 {catLabel && <Badge label={catLabel} color={item.category?.color ?? colors.primary} />}
-                                {item.benefited && <Badge label={`👤 ${item.benefited.name}`} color={colors.textSecondary} />}
+                                {item.benefited_name && <Badge label={`👤 ${item.benefited_name}`} color={colors.textSecondary} />}
                                 {repLabel && (
                                     <View style={s.metaItem}>
                                         <Repeat size={11} color={colors.textMuted} />
                                         <Text style={s.metaText}>{repLabel}</Text>
                                     </View>
                                 )}
-                                {item.ends && (
+                                {!!item.ends && (
                                     <View style={s.metaItem}>
                                         <Calendar size={11} color={colors.textMuted} />
                                         <Text style={s.metaText}>{item.ends} veces</Text>
@@ -346,8 +353,8 @@ export function PlannedDetailSheet({
                                     <Text style={s.fieldLabel}>Descripción</Text>
                                     <TextInput
                                         style={s.textInput}
-                                        value={description}
-                                        onChangeText={setDescription}
+                                        value={title}
+                                        onChangeText={setTitle}
                                         placeholder="Descripción..."
                                         placeholderTextColor={colors.textMuted}
                                         autoCapitalize="sentences"
@@ -360,8 +367,8 @@ export function PlannedDetailSheet({
                                         <Calendar size={15} color={colors.textMuted} />
                                         <TextInput
                                             style={s.dateText}
-                                            value={firtsPayment}
-                                            onChangeText={setFirtsPayment}
+                                            value={firstPayment}
+                                            onChangeText={setFirstPayment}
                                             placeholder="YYYY-MM-DD"
                                             placeholderTextColor={colors.textMuted}
                                             keyboardType="numeric"
@@ -387,14 +394,14 @@ export function PlannedDetailSheet({
                                 <View style={s.toggleRow}>
                                     <Text style={s.fieldLabel}>Repetir</Text>
                                     <Switch
-                                        value={repeat}
-                                        onValueChange={setRepeat}
+                                        value={is_recurrent}
+                                        onValueChange={setIs_recurrent}
                                         trackColor={{ false: colors.border, true: `${colors.primary}80` }}
-                                        thumbColor={repeat ? colors.primary : colors.textMuted}
+                                        thumbColor={is_recurrent ? colors.primary : colors.textMuted}
                                     />
                                 </View>
 
-                                {repeat && (
+                                {is_recurrent && (
                                     <>
                                         <View style={s.everyRow}>
                                             <View style={{ flex: 1 }}>
@@ -422,8 +429,8 @@ export function PlannedDetailSheet({
                                     <Text style={s.fieldLabel}>Comentarios (opcional)</Text>
                                     <TextInput
                                         style={[s.textInput, { minHeight: 64, textAlignVertical: 'top', paddingTop: spacing.sm }]}
-                                        value={comments}
-                                        onChangeText={setComments}
+                                        value={title}
+                                        onChangeText={setTitle}
                                         placeholder="Notas..."
                                         placeholderTextColor={colors.textMuted}
                                         multiline
@@ -470,10 +477,10 @@ export function PlannedDetailSheet({
                                                 <View style={{ flex: 1 }}>
                                                     <View style={s.metaItem}>
                                                         <Calendar size={12} color={colors.textMuted} />
-                                                        <Text style={s.schDate}>{formatDate(sch.planned_date)}</Text>
+                                                        <Text style={s.schDate}>{formatDate(sch.scheduled_date)}</Text>
                                                     </View>
                                                     <Text style={[s.schAmount, { color: isPending ? colors.warning : sc }]}>
-                                                        {formatCurrency(parseFloat(sch.planned_amount ?? 0))}
+                                                        {formatCurrency(parseFloat(sch.amount ?? 0))}
                                                     </Text>
                                                 </View>
 
@@ -482,6 +489,7 @@ export function PlannedDetailSheet({
                                                         {si}
                                                         <Text style={[s.statusText, { color: sc }]}>{sl}</Text>
                                                     </View>
+
                                                     {sch.real_amount != null && (
                                                         <Text style={[s.schRealAmount, { color: colors.success }]}>
                                                             Real: {formatCurrency(parseFloat(sch.real_amount))}
@@ -528,6 +536,9 @@ export function PlannedDetailSheet({
             </KeyboardAvoidingView>
 
             <MarkPaidModal
+                accounts={accounts}
+                accountsLoading={accountsLoading}
+
                 visible={!!markPaidItem}
                 item={markPaidItem}
                 onClose={() => setMarkPaidItem(null)}

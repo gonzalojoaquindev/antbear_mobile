@@ -2,29 +2,39 @@ import React, { useState, useEffect } from 'react';
 import { View, Text, StyleSheet, ScrollView, RefreshControl, Dimensions } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { TrendingUp, TrendingDown, CircleCheck as CheckCircle, Clock, CircleAlert as AlertCircle } from 'lucide-react-native';
-import { supabase } from '../../lib/supabase';
-import { useAuth } from '../../context/AuthContext';
+/* import { supabase } from '../../lib/supabase'; */
+import { useAuth } from '../../src/context/AuthContext';
+
 import { Card } from '../../components/ui/Card';
 import { EmptyState } from '../../components/ui/EmptyState';
-import { colors, spacing, typography, radius } from '../../constants/theme';
-import { formatCurrency, formatDate } from '../../utils/format';
+import { colors, spacing, typography, radius } from '../../src/constants/theme';
+import { formatCurrency, formatDate } from '../../src/utils/format';
+import { useLocalComparison } from "@/src/hooks/local/useLocalComparison";
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
 export default function ComparisonScreen() {
   const { user } = useAuth();
-  const [comparisonData, setComparisonData] = useState<any[]>([]);
   const [stats, setStats] = useState<any>(null);
+  /* const [comparisonData, setComparisonData] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
+  const [refreshing, setRefreshing] = useState(false); */
+  const {
+    comparisonData,
+    loading,
+    refreshing,
+    onRefresh
+  } = useLocalComparison(user?.id);
 
-  const fetchComparison = async () => {
+  console.log("comparisonData:", comparisonData);
+
+  /* const fetchComparison = async () => {
     if (!user) return;
     setLoading(true);
     const { data } = await supabase.from('scheduled_vs_real').select('*').eq('user_id', user.id).order('planned_date', { ascending: false }).limit(50);
     if (data) { setComparisonData(data); computeStats(data); }
     setLoading(false);
-  };
+  }; */
 
   const computeStats = (data: any[]) => {
     const paid = data.filter(d => d.status === 'paid');
@@ -38,9 +48,13 @@ export default function ComparisonScreen() {
     setStats({ total: data.length, paid: paid.length, pending: pending.length, overdue: overdue.length, totalPlanned, totalReal, avgCompliance, avgDaysDiff, completionRate: data.length > 0 ? (paid.length / data.length) * 100 : 0 });
   };
 
-  useEffect(() => { fetchComparison(); }, [user]);
+  useEffect(() => {
+    computeStats(comparisonData);
+  }, [comparisonData]);
 
-  const onRefresh = async () => { setRefreshing(true); await fetchComparison(); setRefreshing(false); };
+  /*   useEffect(() => { fetchComparison(); }, [user]); */
+
+  /* const onRefresh = async () => { setRefreshing(true); await fetchComparison(); setRefreshing(false); }; */
 
   return (
     <SafeAreaView style={styles.root} edges={['top']}>

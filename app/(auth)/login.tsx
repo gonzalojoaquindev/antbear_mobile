@@ -2,10 +2,11 @@ import React, { useState } from 'react';
 import { View, Text, StyleSheet, ScrollView, KeyboardAvoidingView, Platform, TouchableOpacity } from 'react-native';
 import { router } from 'expo-router';
 import { Mail, Lock } from 'lucide-react-native';
-import { useAuth } from '../../context/AuthContext';
+import { useAuth } from '../../src/context/AuthContext';
 import { Input } from '../../components/ui/Input';
 import { Button } from '../../components/ui/Button';
-import { colors, spacing, typography, radius } from '../../constants/theme';
+import { colors, spacing, typography, radius } from '../../src/constants/theme';
+import { initialSync } from '@/src/services/bootstrap/initialSync';
 
 export default function LoginScreen() {
   const { signIn } = useAuth();
@@ -15,12 +16,40 @@ export default function LoginScreen() {
   const [error, setError] = useState('');
 
   const handleLogin = async () => {
-    if (!email.trim() || !password) { setError('Completa todos los campos'); return; }
-    setLoading(true); setError('');
-    const { error: err } = await signIn(email.trim(), password);
-    setLoading(false);
-    if (err) setError(err.message);
-    else router.replace('/(tabs)');
+    if (!email.trim() || !password) {
+      setError('Completa todos los campos');
+      return;
+    }
+
+    setLoading(true);
+    setError('');
+
+    try {
+
+      const { data, error } = await signIn(
+        email.trim(),
+        password
+      );
+
+      if (error) {
+        setLoading(false);
+        setError(error.message);
+        return;
+      }
+      await initialSync(data.token);
+
+      console.log('✅ Initial sync completo');
+
+      router.replace('/(tabs)');
+
+    } catch (err) {
+
+      console.error(err);
+      setError('Ocurrió un error inesperado');
+
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (

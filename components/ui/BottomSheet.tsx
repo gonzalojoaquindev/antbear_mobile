@@ -1,14 +1,14 @@
 import React, { useEffect, useRef } from 'react';
 import { Modal, View, Text, TouchableOpacity, StyleSheet, Animated, Dimensions, ScrollView, TouchableWithoutFeedback, KeyboardAvoidingView, Platform } from 'react-native';
 import { X } from 'lucide-react-native';
-import { colors, radius, spacing, typography } from '../../constants/theme';
+import { colors, radius, spacing, typography } from '../../src/constants/theme';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 const { height: SCREEN_HEIGHT } = Dimensions.get('window');
 
 interface BottomSheetProps { visible: boolean; onClose: () => void; title: string; children: React.ReactNode; snapPoint?: number; }
 
-export function BottomSheet({ visible, onClose, title, children, snapPoint=0.75 }: BottomSheetProps) {
+export function BottomSheet({ visible, onClose, title, children, snapPoint = 0.75 }: BottomSheetProps) {
   const insets = useSafeAreaInsets();
   const slideAnim = useRef(new Animated.Value(SCREEN_HEIGHT)).current;
 
@@ -25,7 +25,7 @@ export function BottomSheet({ visible, onClose, title, children, snapPoint=0.75 
       <TouchableWithoutFeedback onPress={onClose}>
         <View style={styles.overlay} />
       </TouchableWithoutFeedback>
-      <KeyboardAvoidingView behavior={Platform.OS==='ios' ? 'padding' : undefined} style={styles.kvWrapper} pointerEvents="box-none">
+      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.kvWrapper} pointerEvents="box-none">
         <Animated.View style={[styles.sheet, { maxHeight: SCREEN_HEIGHT * snapPoint }, { transform: [{ translateY: slideAnim }] }]}>
           <View style={styles.handle} />
           <View style={styles.header}>

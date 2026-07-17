@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { View, Text, TouchableOpacity, StyleSheet, ScrollView, ViewStyle } from 'react-native';
 import { ChevronDown, ChevronUp, Check } from 'lucide-react-native';
-import { colors, radius, spacing, typography } from '../../constants/theme';
+import { colors, radius, spacing, typography } from '../../src/constants/theme';
 
 interface Option { value: string; label: string; }
 interface SelectProps { label?: string; value: string; options: Option[]; onChange: (v: string) => void; placeholder?: string; style?: ViewStyle; }

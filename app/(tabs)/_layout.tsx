@@ -1,9 +1,12 @@
 import React from 'react';
 import { Tabs } from 'expo-router';
 import { LayoutDashboard, ArrowLeftRight, CalendarClock, ChartBar as BarChart2, Settings } from 'lucide-react-native';
-import { colors } from '../../constants/theme';
+import { colors } from '../../src/constants/theme';
 import { StyleSheet } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+
+// dentro de tu pantalla de debug/settings
+
 
 export default function TabLayout() {
   const insets = useSafeAreaInsets();
@@ -15,6 +18,7 @@ export default function TabLayout() {
       <Tabs.Screen name="planning" options={{ title: 'Planificar', tabBarIcon: ({ color, size }) => <CalendarClock size={size} color={color} /> }} />
       <Tabs.Screen name="comparison" options={{ title: 'Análisis', tabBarIcon: ({ color, size }) => <BarChart2 size={size} color={color} /> }} />
       <Tabs.Screen name="settings" options={{ title: 'Ajustes', tabBarIcon: ({ color, size }) => <Settings size={size} color={color} /> }} />
+
     </Tabs>
   );
 }

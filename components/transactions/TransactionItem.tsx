@@ -1,8 +1,8 @@
 import React from 'react';
 import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
 import { TrendingDown, TrendingUp, ArrowLeftRight, DollarSign } from 'lucide-react-native';
-import { colors, radius, spacing, typography } from '../../constants/theme';
-import { formatCurrency, formatShortDate } from '../../utils/format';
+import { colors, radius, spacing, typography } from '../../src/constants/theme';
+import { formatCurrency, formatShortDate } from '../../src/utils/format';
 import { BrandIcon, hasBrandIcon } from '../ui/BrandIcon';
 
 // type_id: 1=Gasto, 2=Ingreso, 3=Transferencia
@@ -18,8 +18,10 @@ const LEGACY_TYPE_ID: Record<string, number> = {
 };
 
 function resolveTypeId(tx: any): number {
-  if (tx.type_id) return tx.type_id;
-  return LEGACY_TYPE_ID[tx.type] ?? 1;
+  const code = tx.type_code ?? tx.type;
+  if (code && LEGACY_TYPE_ID[code] != null) return LEGACY_TYPE_ID[code];
+  if (typeof tx.type_id === 'number') return tx.type_id;
+  return 1;
 }
 
 function resolveAmount(tx: any): number {
@@ -80,11 +82,11 @@ export function TransactionItem({ transaction: tx, onPress }: { transaction: any
         }
       </View>
       <View style={styles.info}>
-        <Text style={styles.description} numberOfLines={1}>
-          {tx.description ?? cfg.label}
+        <Text style={styles.title} numberOfLines={1}>
+          {tx.title ?? cfg.label}
         </Text>
         <Text style={styles.meta}>
-          {[accountMeta, formatShortDate(tx.date)].filter(Boolean).join(' · ')}
+          {[accountMeta, formatShortDate(tx.execution_date ?? tx.date)].filter(Boolean).join(' · ')}
         </Text>
         {catLabel && (
           <View style={[styles.catBadge, { backgroundColor: `${categoryColor}22` }]}>
@@ -103,7 +105,7 @@ const styles = StyleSheet.create({
   item: { flexDirection: 'row', alignItems: 'center', paddingVertical: spacing.sm + 2, borderBottomWidth: 1, borderBottomColor: colors.border },
   iconBg: { width: 40, height: 40, borderRadius: radius.md, alignItems: 'center', justifyContent: 'center', marginRight: spacing.md },
   info: { flex: 1 },
-  description: { ...typography.body, color: colors.textPrimary, fontWeight: '500', marginBottom: 2 },
+  title: { ...typography.body, color: colors.textPrimary, fontWeight: '500', marginBottom: 2 },
   meta: { ...typography.caption, color: colors.textMuted },
   catBadge: { paddingHorizontal: 6, paddingVertical: 1, borderRadius: 4, alignSelf: 'flex-start', marginTop: 4 },
   catText: { fontSize: 10, fontWeight: '600' },

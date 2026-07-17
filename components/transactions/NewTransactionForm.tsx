@@ -5,22 +5,22 @@ import {
 } from 'react-native';
 import { TrendingDown, TrendingUp, ArrowLeftRight, Search, X, Check, ChevronRight, ChevronDown } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { supabase } from '../../lib/supabase';
-import { useSubcategories } from '../../hooks/useSubcategories';
 import { Input } from '../ui/Input';
 import { Button } from '../ui/Button';
 import { Select } from '../ui/Select';
-import { colors, spacing, typography, radius } from '../../constants/theme';
+import { colors, spacing, typography, radius } from '../../src/constants/theme';
 import { BrandIcon, hasBrandIcon } from '../ui/BrandIcon';
 
-// type_id: 1=Gasto, 2=Ingreso, 3=Transferencia
-const TX_MODES = [
-  { id: 1, label: 'Gasto', color: colors.error, icon: TrendingDown },
-  { id: 2, label: 'Ingreso', color: colors.success, icon: TrendingUp },
-  { id: 3, label: 'Transferencia', color: colors.primary, icon: ArrowLeftRight },
-];
+// Elimina TX_MODES y getTransactionType, pon esto:
+const TX_META: Record<string, { color: string; icon: React.ComponentType<any> }> = {
+  GCD: { color: colors.error, icon: TrendingDown },
+  IDD: { color: colors.success, icon: TrendingUp },
+  TEC: { color: colors.primary, icon: ArrowLeftRight },
+};
 
-const CURRENCIES = [
+
+
+const FALLBACK_CURRENCIES = [
   { value: 'CLP', label: '🇨🇱 Peso chileno (CLP)' },
   { value: 'USD', label: '🇺🇸 Dólar (USD)' },
   { value: 'EUR', label: '🇪🇺 Euro (EUR)' },
@@ -32,11 +32,19 @@ const CURRENCIES = [
   { value: 'GBP', label: '🇬🇧 Libra esterlina (GBP)' },
 ];
 
-// Debit-like account type_ids (not credit)
-const DEBIT_TYPE_IDS = [1, 3, 4];
+function getCurrencyLabel(c: any) {
+  return [c.flag, c.name, c.code ? `(${c.code})` : ''].filter(Boolean).join(' ');
+}
+
+function getAccountTypeCode(a: any) {
+  const code = String(a.type_code ?? a.type_name ?? a.code ?? a.type ?? '').toLowerCase().trim();
+  return code;
+}
+
 function isDebitAccount(a: any) {
-  if (!a.type_id) return true;
-  return DEBIT_TYPE_IDS.includes(a.type_id);
+  const code = getAccountTypeCode(a);
+  if (!code) return true;
+  return !code.includes('credito');
 }
 
 /* ─────────────────────────────────────────────────────────────
@@ -288,7 +296,11 @@ function FieldTrigger({ label, value, placeholder, onPress }: { label: string; v
 ───────────────────────────────────────────────────────────── */
 interface Props {
   accounts: any[];
+  transactionTypes: any[];
+  benefited: any[];
+  subcategories: any[];
   categories: any[];
+  currencies?: any[];
   initialValues?: any;
   submitTitle?: string;
   onSubmit: (payload: any) => Promise<{ data: any; error: any }>;
@@ -317,21 +329,56 @@ function getOriginInputId(tx: any) {
   return tx?.origin_account_id ?? tx?.origin_account?.id ?? tx?.account?.id ?? '';
 }
 
-export function NewTransactionForm({ accounts, categories, initialValues, submitTitle, onSubmit, onClose }: Props) {
-  const initialModeId = getTransactionTypeId(initialValues);
-  const [modeId, setModeId] = useState(initialModeId);
+function getInitialModeid(transactionTypes: any[], initialValues: any) {
+  if (initialValues?.type_transaction_id) {
+    const match = transactionTypes.find(t => t.id === initialValues.type_transaction_id);
+    if (match) return match.id;
+  }
+  // fallback por code
+  const code = initialValues?.type ?? 'GCD';
+  return transactionTypes.find(t => t.code === code)?.id
+    ?? transactionTypes.find(t => t.code === 'GCD')?.id
+    ?? transactionTypes[0]?.id
+    ?? '';
+}
+
+
+export function NewTransactionForm({ accounts, benefited, categories, subcategories, transactionTypes, currencies, initialValues, submitTitle, onSubmit, onClose }: Props) {
+
+  const currencyOptions = currencies && currencies.length > 0
+    ? currencies.map(c => ({ value: c.id, label: getCurrencyLabel(c) }))
+    : FALLBACK_CURRENCIES;
+  const defaultCurrency = currencies?.find(c => c.is_default)?.id ?? currencyOptions[0]?.value ?? 'CLP';
+
+
+  /* const [modeId, setModeId] = useState(() => getInitialModeid(transactionTypes, initialValues)); */
   const [amount, setAmount] = useState(initialValues ? String(getTransactionAmount(initialValues)) : '');
-  const [description, setDescription] = useState(initialValues?.description ?? '');
+  const [title, setTitle] = useState(initialValues?.title ?? '');
   const [originId, setOriginId] = useState(String(getOriginInputId(initialValues) || ''));
-  const [destId, setDestId] = useState(initialModeId === 3 ? String(initialValues?.destination_account_id ?? initialValues?.destination_account?.id ?? '') : '');
+  const initialModeid = getInitialModeid(transactionTypes, initialValues);
+  const initialType = transactionTypes.find(t => t.id === initialModeid);
+
+  const [modeId, setModeId] = useState(initialModeid);
+  const [destId, setDestId] = useState(
+    initialType?.code === 'TEC'
+      ? String(initialValues?.destination_account_id ?? initialValues?.destination_account?.id ?? '')
+      : ''
+  );
   const [categoryId, setCategoryId] = useState(initialValues?.category?.id ? String(initialValues.category.id) : initialValues?.category_id ? String(initialValues.category_id) : '');
   const [subcategoryId, setSubcategoryId] = useState(initialValues?.subcategory?.id ? String(initialValues.subcategory.id) : initialValues?.subcategory_id ? String(initialValues.subcategory_id) : '');
   const [benefitedId, setBenefitedId] = useState(initialValues?.benefited?.id ? String(initialValues.benefited.id) : initialValues?.benefited_id ? String(initialValues.benefited_id) : '');
-  const [currency, setCurrency] = useState(initialValues?.currency ?? 'CLP');
-  const [date, setDate] = useState(getDateInputValue(initialValues?.date));
-  const [notes, setNotes] = useState(initialValues?.notes ?? initialValues?.comments ?? '');
+  const [currency, setCurrency] = useState(initialValues?.currency_id ?? initialValues?.currency ?? defaultCurrency);
+  const [execution_date, setExecutionDate] = useState(getDateInputValue(initialValues?.execution_date));
+  const [notes, setNotes] = useState(initialValues?.notes ?? initialValues?.notes ?? '');
   const [loading, setLoading] = useState(false);
   const [errors, setErrors] = useState<any>({});
+
+  useEffect(() => {
+    if (!initialValues?.benefited_id && !initialValues?.benefited?.id && benefited.length > 0) {
+      const self = benefited.find((b: any) => b.type === 'self');
+      if (self) setBenefitedId(String(self.id));
+    }
+  }, [benefited]);
 
   // Picker visibility
   const [showCatPicker, setShowCatPicker] = useState(false);
@@ -340,17 +387,17 @@ export function NewTransactionForm({ accounts, categories, initialValues, submit
   const [showBenPicker, setShowBenPicker] = useState(false);
 
   // Remote data
-  const { subcategories } = useSubcategories();
-  const [benefited, setBenefited] = useState<any[]>([]);
+  /*   const { subcategories } = useSubcategories(); */
+  /*  const [benefited, setBenefited] = useState<any[]>([]); */
 
-  useEffect(() => {
-    supabase.from('benefited').select('*').order('name').then(({ data }) => {
-      const list = data || [];
-      setBenefited(list);
-      const self = list.find((b: any) => b.type === 'yo');
-      if (!initialValues && self) setBenefitedId(String(self.id));
-    });
-  }, [initialValues?.id]);
+  /*   useEffect(() => {
+      supabase.from('benefited').select('*').order('name').then(({ data }) => {
+        const list = data || [];
+        setBenefited(list);
+        const self = list.find((b: any) => b.type === 'yo');
+        if (!initialValues && self) setBenefitedId(String(self.id));
+      });
+    }, [initialValues?.id]); */
 
   const debitAccounts = accounts.filter(isDebitAccount);
 
@@ -359,7 +406,7 @@ export function NewTransactionForm({ accounts, categories, initialValues, submit
   }, [accounts]);
 
   useEffect(() => {
-    if (modeId !== 3) setDestId('');
+    if (selectedType?.code !== 'TEC') setDestId('');
   }, [modeId]);
 
   // Labels for triggers
@@ -386,8 +433,8 @@ export function NewTransactionForm({ accounts, categories, initialValues, submit
     const e: any = {};
     if (!amount || isNaN(parseFloat(amount)) || parseFloat(amount) <= 0) e.amount = 'Ingresa un monto válido';
     if (!originId) e.originId = 'Selecciona una cuenta';
-    if (modeId === 3 && !destId) e.destId = 'Selecciona la cuenta destino';
-    if (modeId === 3 && destId === originId) e.destId = 'Las cuentas deben ser distintas';
+    if (selectedType?.code === 'TEC' && !destId) e.destId = 'Selecciona la cuenta destino';
+    if (selectedType?.code === 'TEC' && destId === originId) e.destId = 'Las cuentas deben ser distintas';
     setErrors(e);
     return Object.keys(e).length === 0;
   };
@@ -398,14 +445,15 @@ export function NewTransactionForm({ accounts, categories, initialValues, submit
 
     const amountVal = parseFloat(amount);
     const payload: any = {
-      type_id: modeId,
-      type: modeId === 1 ? 'GCD' : modeId === 2 ? 'IDD' : 'TEC',
+      type_id: modeId,                        // ahora es el id ✅
+      type: selectedType?.code ?? 'GCD',
       amount: amountVal,
-      description: description.trim() || null,
-      category_id: subcategoryId ? parseInt(subcategoryId) : null,
-      benefited_id: benefitedId ? parseInt(benefitedId) : null,
-      currency,
-      date: date ? new Date(date).toISOString() : new Date().toISOString(),
+      title: title.trim() || null,
+      category_id: categoryId || null,
+      subcategory_id: subcategoryId || null,
+      benefited_id: benefitedId,
+      currency_id: 'd78be6db-39d2-4ca5-9ce6-3b793313f083', //currency || null,  // 👈 TODO: fix this hardcoded value
+      execution_date: execution_date ? new Date(execution_date).toISOString() : new Date().toISOString(),
       comments: notes.trim() || null,
       notes: notes.trim() || null,
       account_id: originId,
@@ -413,12 +461,12 @@ export function NewTransactionForm({ accounts, categories, initialValues, submit
       scheduled: initialValues?.scheduled ?? false,
     };
 
-    if (modeId === 1) {
+    if (selectedType?.code === 'GCD') {
       payload.origin_account_id = originId;
       payload.destination_account_id = null;
       payload.expense = amountVal;
       payload.income = null;
-    } else if (modeId === 2) {
+    } else if (selectedType?.code === 'IDD') {
       payload.origin_account_id = null;
       payload.destination_account_id = originId;
       payload.income = amountVal;
@@ -431,30 +479,35 @@ export function NewTransactionForm({ accounts, categories, initialValues, submit
     }
 
     const { error } = await onSubmit(payload);
+    console.log('submit result', { payload, error });
     setLoading(false);
     if (error) Alert.alert('Error', error.message || String(error));
     else onClose();
   };
 
-  const mode = TX_MODES.find(m => m.id === modeId)!;
-  const originPickerTitle = modeId === 2 ? 'Cuenta destino' : 'Cuenta origen';
+  const selectedType = transactionTypes.find(t => t.id === modeId);
+  const mode = TX_META[selectedType?.code ?? 'GCD'] ?? TX_META.GCD;
+  const originPickerTitle = selectedType?.code === 'IDD' ? 'Cuenta destino' : 'Cuenta origen';
+
 
   return (
     <View>
       {/* ── Mode selector ─────────────────────────────────── */}
       <View style={styles.modeRow}>
-        {TX_MODES.map(m => {
-          const Icon = m.icon;
-          const active = modeId === m.id;
+        {transactionTypes.map(t => {
+          const meta = TX_META[t.code];
+          if (!meta) return null;
+          const Icon = meta.icon;
+          const active = modeId === t.id;
           return (
             <TouchableOpacity
-              key={m.id}
-              style={[styles.modeBtn, active && { backgroundColor: `${m.color}18`, borderColor: m.color }]}
-              onPress={() => setModeId(m.id)}
+              key={t.id}
+              style={[styles.modeBtn, active && { backgroundColor: `${meta.color}18`, borderColor: meta.color }]}
+              onPress={() => setModeId(t.id)}
               activeOpacity={0.75}
             >
-              <Icon size={18} color={active ? m.color : colors.textMuted} strokeWidth={2} />
-              <Text style={[styles.modeBtnText, active && { color: m.color }]}>{m.label}</Text>
+              <Icon size={18} color={active ? meta.color : colors.textMuted} strokeWidth={2} />
+              <Text style={[styles.modeBtnText, active && { color: meta.color }]}>{t.name}</Text>
             </TouchableOpacity>
           );
         })}
@@ -476,16 +529,16 @@ export function NewTransactionForm({ accounts, categories, initialValues, submit
       <Select
         label="Moneda"
         value={currency}
-        options={CURRENCIES}
+        options={currencyOptions}
         onChange={setCurrency}
         placeholder="Seleccionar moneda"
       />
 
-      {/* ── Description ───────────────────────────────────── */}
+      {/* ── title ───────────────────────────────────── */}
       <Input
-        label="Descripción"
-        value={description}
-        onChangeText={setDescription}
+        label="Título"
+        value={title}
+        onChangeText={setTitle}
         placeholder="¿En qué gastaste? / ¿De dónde viene?"
         autoCapitalize="sentences"
       />
@@ -508,7 +561,7 @@ export function NewTransactionForm({ accounts, categories, initialValues, submit
       )}
 
       {/* ── Destination account (transfer only) ───────────── */}
-      {modeId === 3 && (
+      {selectedType?.code === 'TEC' && (
         <>
           <FieldTrigger
             label="Cuenta destino"
@@ -521,9 +574,9 @@ export function NewTransactionForm({ accounts, categories, initialValues, submit
       )}
 
       {/* ── Category ──────────────────────────────────────── */}
-      {modeId !== 3 && (
+      {selectedType?.code !== 'TEC' && (
         <FieldTrigger
-          label="Categoría (opcional)"
+          label="Categoría"
           value={catLabel}
           placeholder="Sin categoría"
           onPress={() => setShowCatPicker(true)}
@@ -541,8 +594,8 @@ export function NewTransactionForm({ accounts, categories, initialValues, submit
       {/* ── Date ──────────────────────────────────────────── */}
       <Input
         label="Fecha"
-        value={date}
-        onChangeText={setDate}
+        value={execution_date}
+        onChangeText={setExecutionDate}
         placeholder="YYYY-MM-DD"
         keyboardType="numeric"
       />

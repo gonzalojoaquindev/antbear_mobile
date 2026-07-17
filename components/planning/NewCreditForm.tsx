@@ -5,20 +5,23 @@ import {
 } from 'react-native';
 import { CreditCard, Search, X, Check, ChevronDown, ChevronRight } from 'lucide-react-native';
 
-import { useSubcategories } from '../../hooks/useSubcategories';
-import { useBenefited } from '../../hooks/useBenefited';
+import { useSubcategories } from '../../src/hooks/useSubcategories';
+import { useBenefited } from '../../src/hooks/useBenefited';
 
 import { Input } from '../ui/Input';
 import { Button } from '../ui/Button';
 import { Select } from '../ui/Select';
 import { BrandIcon, hasBrandIcon } from '../ui/BrandIcon';
-import { colors, spacing, typography, radius } from '../../constants/theme';
+import { colors, spacing, typography, radius } from '../../src/constants/theme';
 
-const CREDIT_TYPE_IDS = [2, 5];
+function getAccountTypeCode(a: any) {
+    const code = String(a.type_code ?? a.type_name ?? a.code ?? a.type ?? '').toLowerCase().trim();
+    return code;
+}
 
 function isCreditAccount(a: any) {
-    if (!a.type_id) return false;
-    return CREDIT_TYPE_IDS.includes(a.type_id);
+    const code = getAccountTypeCode(a);
+    return code.includes('credito');
 }
 
 const CURRENCIES = [
@@ -103,11 +106,7 @@ function CategoryPicker({
         ? categories.filter((c: any) =>
             c.name.toLowerCase().includes(query.toLowerCase()) ||
             subcategories
-                .filter((s: any) => s.category_id === c.id)
-                .some((s: any) =>
-                    s.name.toLowerCase().includes(query.toLowerCase())
-                )
-        )
+                .filter((s: any) => String(s.category_id) === String(c.id))
         : categories;
 
     const subsFor = (catId: string) =>
@@ -546,6 +545,8 @@ function FieldTrigger({
 
 interface Props {
     accounts: any[];
+    subcategories: any[];
+    benefited: any[];
     categories: any[];
     accountsLoading?: boolean;
     onSubmit: (payload: any) => Promise<{ data: any; error: any }>
@@ -554,15 +555,17 @@ interface Props {
 
 export function NewCreditForm({
     accounts,
+    subcategories,
+    benefited,
     categories,
     accountsLoading,
     onSubmit,
     onClose
 }: Props) {
 
-    /* BACKEND HOOKS */
-    const { subcategories } = useSubcategories();
-    const { benefited, loading: benefitedLoading } = useBenefited();
+
+    /*  const { subcategories } = useSubcategories();
+     const { benefited, loading: benefitedLoading } = useBenefited(); */
 
     /* CREDIT ACCOUNTS */
     const creditAccounts =
@@ -602,11 +605,9 @@ export function NewCreditForm({
     useEffect(() => {
 
         if (benefited.length > 0 && !benefitedId) {
-
             const self = benefited.find(
                 (b: any) => b.type === 'yo'
             );
-
             if (self) {
                 setBenefitedId(String(self.id));
             }
@@ -617,10 +618,7 @@ export function NewCreditForm({
     /* AUTO ACCOUNT */
     useEffect(() => {
 
-        if (
-            creditAccounts.length > 0 &&
-            !accountId
-        ) {
+        if (creditAccounts.length > 0 && !accountId) {
             setAccountId(creditAccounts[0].id);
         }
 
@@ -720,18 +718,9 @@ export function NewCreditForm({
             description: description.trim() || notes.trim() || '—',
             comments: notes.trim() || null,
             currency,
-            category_id:
-                subcategoryId
-                    ? parseInt(subcategoryId)
-                    : null,
-            benefited_id:
-                benefitedId
-                    ? parseInt(benefitedId)
-                    : null,
-            origin_account_id:
-                accountId
-                    ? parseInt(accountId)
-                    : null,
+            category_id: subcategoryId || null,
+            benefited_id: benefitedId || null,
+            origin_account_id: accountId || null,
             destination_account_id: null,
             amount: amountVal,
             firts_payment: firstPayment,

@@ -1,0 +1,18 @@
+"group_name", "code", "name", "description", "uuid"
+"transaction_types", "ADC", "Adelanto desde credito, Suma en cuenta destino, resta en crédito"	"012a695c-7a97-418c-8cd9-d693ae840072"
+"transaction_types", "GCC", "Gasto con credito, Aumenta crédito usado, genera plan de pago"	"297b363d-21ba-44b9-bcaa-37ac25080682"
+"transaction_types", "PCD", "pago de credito con dinero, Resta dinero, libera crédito"	"e82fe9e4-2ef9-434a-859c-186c577ef834"
+"transaction_types", "IDD", "Ingreso de dinero, Suma dinero en cuenta de destino"	"2771f7eb-e774-4498-a21e-f8dcd58a46dc"
+"transaction_types", "TEC", "Transferencia entre cuentas, Resta en origen, suma en destino"	"fc3db57c-5719-42b5-85aa-33ec555fde4e"
+"transaction_types", "GCD", "Gasto con dinero, Resta dinero en cuenta de origen"	"eec18870-40c0-4e84-9eb5-190ab2f4232f"
+
+"planned_transaction_types", "Periódica", "Transacción que se repite indefinidamente en un intervalo de tiempo definido"	"2be598a8-651e-4cb8-a9ce-436cfb115ed4"
+"planned_transaction_types", "Recurrente", "Transacción que se repite un número definido de veces en un intervalo de tiempo definido", "66aa42e7-9fe4-4311-99c5-73deb9d01dfe"
+"planned_transaction_types", "Futura", "Transacción que se realiza una sola vez en una fecha futura definida"	"a83db8c6-484f-4201-ba91-d708d6c414a6"
+"planned_transaction_types", "credito", "Compra a cuotas con credito"	"dfade705-7fef-4eca-8493-09eba1b6f026"
+
+"personal_account_types", "Debito", "Debito", ""
+"personal_account_types", "Credito", "Credito", ""
+"personal_account_types", "Ahorro", "Ahorro", ""
+"personal_account_types", "efectivo", "Efectivo", ""
+"personal_account_types", "Desconocido", "Desconocido", ""

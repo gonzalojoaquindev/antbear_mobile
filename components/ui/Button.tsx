@@ -1,19 +1,19 @@
 import React from 'react';
 import { TouchableOpacity, Text, StyleSheet, ActivityIndicator, View, ViewStyle, TextStyle } from 'react-native';
-import { colors, radius, spacing } from '../../constants/theme';
+import { colors, radius, spacing } from '../../src/constants/theme';
 
 interface ButtonProps {
-  title: string; onPress: () => void; variant?: 'primary'|'secondary'|'outline'|'ghost'|'danger'|'success';
-  size?: 'sm'|'md'|'lg'; loading?: boolean; disabled?: boolean; icon?: React.ReactNode; style?: ViewStyle; textStyle?: TextStyle;
+  title: string; onPress: () => void; variant?: 'primary' | 'secondary' | 'outline' | 'ghost' | 'danger' | 'success';
+  size?: 'sm' | 'md' | 'lg'; loading?: boolean; disabled?: boolean; icon?: React.ReactNode; style?: ViewStyle; textStyle?: TextStyle;
 }
 
-export function Button({ title, onPress, variant='primary', size='md', loading=false, disabled=false, icon, style, textStyle }: ButtonProps) {
+export function Button({ title, onPress, variant = 'primary', size = 'md', loading = false, disabled = false, icon, style, textStyle }: ButtonProps) {
   const isDisabled = disabled || loading;
   return (
     <TouchableOpacity onPress={onPress} disabled={isDisabled} activeOpacity={0.75}
       style={[styles.base, styles[variant], (styles as any)[`size_${size}`], isDisabled && styles.disabled, style]}>
       {loading ? (
-        <ActivityIndicator color={variant==='outline'||variant==='ghost' ? colors.primary : '#FFF'} size="small" />
+        <ActivityIndicator color={variant === 'outline' || variant === 'ghost' ? colors.primary : '#FFF'} size="small" />
       ) : (
         <View style={styles.content}>
           {icon && <View style={styles.iconWrap}>{icon}</View>}

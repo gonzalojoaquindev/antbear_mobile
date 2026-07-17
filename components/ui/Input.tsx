@@ -1,16 +1,16 @@
 import React, { useState } from 'react';
 import { View, Text, TextInput, StyleSheet, TouchableOpacity, ViewStyle } from 'react-native';
 import { Eye, EyeOff } from 'lucide-react-native';
-import { colors, radius, spacing, typography } from '../../constants/theme';
+import { colors, radius, spacing, typography } from '../../src/constants/theme';
 
 interface InputProps {
   label?: string; value: string; onChangeText: (v: string) => void; placeholder?: string;
   secureTextEntry?: boolean; keyboardType?: any; error?: string; multiline?: boolean;
   numberOfLines?: number; icon?: React.ReactNode; style?: ViewStyle; inputStyle?: any;
-  autoCapitalize?: 'none'|'sentences'|'words'|'characters'; editable?: boolean;
+  autoCapitalize?: 'none' | 'sentences' | 'words' | 'characters'; editable?: boolean;
 }
 
-export function Input({ label, value, onChangeText, placeholder, secureTextEntry, keyboardType, error, multiline, numberOfLines, icon, style, inputStyle, autoCapitalize='none', editable=true }: InputProps) {
+export function Input({ label, value, onChangeText, placeholder, secureTextEntry, keyboardType, error, multiline, numberOfLines, icon, style, inputStyle, autoCapitalize = 'none', editable = true }: InputProps) {
   const [showPassword, setShowPassword] = useState(false);
   return (
     <View style={[styles.container, style]}>

@@ -3,12 +3,13 @@ import { View, Text, StyleSheet, TouchableOpacity, Alert } from 'react-native';
 import { Input } from '../ui/Input';
 import { Button } from '../ui/Button';
 import { Select } from '../ui/Select';
-import { colors, spacing, radius, typography } from '../../constants/theme';
+import { colors, spacing, radius, typography } from '../../src/constants/theme';
 
 const ACCOUNT_COLORS = ['#3B82F6', '#10B981', '#F59E0B', '#EF4444', '#8B5CF6', '#06B6D4', '#F97316', '#EC4899'];
 
 // Credit type IDs: 2 = Crédito, 5 = Línea de crédito
-const CREDIT_TYPE_IDS = [2, 5];
+/* const CREDIT_TYPE_IDS = [2, 5]; */
+const CREDIT_TYPE_IDS = ['a36c44fb - cc44 - 46fa - b020 - c2ab19196d20', 5];
 
 interface NewAccountFormProps {
   onSubmit: (payload: any) => Promise<{ data: any; error: any }>;
@@ -19,7 +20,7 @@ interface NewAccountFormProps {
 }
 
 export function NewAccountForm({ onSubmit, onClose, initial, accountTypes, institutions }: NewAccountFormProps) {
-  const [typeId, setTypeId] = useState(initial?.type_id ? String(initial.type_id) : '1');
+  const [typeId, setTypeId] = useState(initial?.type_id ? String(initial.type_id) : '');
   const [institutionId, setInstitutionId] = useState(initial?.institution_id ? String(initial.institution_id) : '');
   const [name, setName] = useState(initial?.name || '');
   const [color, setColor] = useState(initial?.color || ACCOUNT_COLORS[0]);
@@ -35,7 +36,11 @@ export function NewAccountForm({ onSubmit, onClose, initial, accountTypes, insti
   const [loading, setLoading] = useState(false);
   const [errors, setErrors] = useState<any>({});
 
-  const isCredit = CREDIT_TYPE_IDS.includes(Number(typeId));
+  /* const isCredit = CREDIT_TYPE_IDS.includes(Number(typeId)); */
+  const selectedType = accountTypes.find(t => t.id === typeId);
+  const isCredit =
+    selectedType?.code === "CRE" ||
+    selectedType?.code === "CCO";
 
   const typeOptions = accountTypes.map(t => ({ value: String(t.id), label: t.name }));
   const instOptions = [
@@ -66,13 +71,11 @@ export function NewAccountForm({ onSubmit, onClose, initial, accountTypes, insti
 
     const payload: any = {
       name: name.trim(),
-      type_id: Number(typeId),
-      institution_id: institutionId ? Number(institutionId) : null,
+      type_id: typeId,
+      institution_id: institutionId || null,
       color,
       debit: debitVal,
       balance: debitVal - creditUsedVal, // Required by backend
-      // Keep legacy type field for backwards compat with transactions
-      type: isCredit ? 'credit' : (Number(typeId) === 4 ? 'cash' : 'bank'),
     };
 
     // Solo enviar campos de crédito si es una cuenta de crédito

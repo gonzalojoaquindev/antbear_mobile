@@ -1,0 +1,67 @@
+{
+    "amount": 4500,
+    "benefited_id": "a506a878-bf5b-48f0-8d11-e54ef154ec64",
+    "category_id": "745a5c4f-5084-4c66-9921-7f705f3ff912",
+    "currency_id": "d78be6db-39d2-4ca5-9ce6-3b793313f083",
+    "destination_account_id": null,
+    "execution_date": "2026-07-12T16:00:00.000Z",
+    "notes": "Ahora si que sisisis",
+    "origin_account_id": "c1c93c26-4184-4eaa-833b-94dd7d312c27",
+    "scheduled": 1,
+    "scheduled_id": "0b1c2fb4-a8b2-4145-a4cf-622566f3842e",
+    "subcategory_id": "cdced4db-6d24-4187-b69b-6bb48258269e",
+    "title": "Ahora si que si",
+    "type_id": "7ca140a9-6f8b-4c74-a79a-46ff464fc3e1"
+}
+{
+    "account_id": "c1c93c26-4184-4eaa-833b-94dd7d312c27",
+    "amount": 200,
+    "benefited_id": "a506a878-bf5b-48f0-8d11-e54ef154ec64",
+    "category_id": "94be609a-6156-4b5d-8912-efcb9f6c7d28",
+    "comments": "Nota agua",
+    "currency_id": "d78be6db-39d2-4ca5-9ce6-3b793313f083",
+    "destination_account_id": null,
+    "execution_date": "2026-07-12T00:00:00.000Z",
+    "expense": 200,
+    "income": null,
+    "notes": "Nota agua",
+    "origin_account_id": "c1c93c26-4184-4eaa-833b-94dd7d312c27",
+    "scheduled": false,
+    "scheduled_id": null,
+    "subcategory_id": "8cb495a4-f526-4a0e-84b4-200c49caff88",
+    "title": "Prueba gasto",
+    "type": "GCD",
+    "type_id": "7ca140a9-6f8b-4c74-a79a-46ff464fc3e1"
+}
+{
+    "amount": 4500,
+    "benefited_id": "a506a878-bf5b-48f0-8d11-e54ef154ec64",
+    "category_id": "745a5c4f-5084-4c66-9921-7f705f3ff912",
+    "currency_id": "d78be6db-39d2-4ca5-9ce6-3b793313f083",
+    "destination_account_id": null,
+    "execution_date": "2026-07-12T16:00:00.000Z",
+    "notes": "Ahora si que sisisis",
+    "origin_account_id": "c1c93c26-4184-4eaa-833b-94dd7d312c27",
+    "scheduled": 1,
+    "scheduled_id": "0b1c2fb4-a8b2-4145-a4cf-622566f3842e",
+    "subcategory_id": "cdced4db-6d24-4187-b69b-6bb48258269e",
+    "title": "Ahora si que si",
+    "type_id": "7ca140a9-6f8b-4c74-a79a-46ff464fc3e1"
+}
+
+{
+    "amount": 4500,
+    "benefited_id": "a506a878-bf5b-48f0-8d11-e54ef154ec64",
+    "category_id": "745a5c4f-5084-4c66-9921-7f705f3ff912",
+    "currency_id": "d78be6db-39d2-4ca5-9ce6-3b793313f083",
+    "destination_account_id": null,
+    "execution_date": "2026-07-12T16:00:00.000Z",
+    "notes": "Ahora si que sisisis",
+    "origin_account_id": "c1c93c26-4184-4eaa-833b-94dd7d312c27",
+    "scheduled": 1,
+    "scheduled_id": "0b1c2fb4-a8b2-4145-a4cf-622566f3842e",
+    "status": "paid",
+    "subcategory_id": "cdced4db-6d24-4187-b69b-6bb48258269e",
+    "title": "Ahora si que si",
+    "type_id": "7ca140a9-6f8b-4c74-a79a-46ff464fc3e1"
+}

@@ -3,7 +3,9 @@ import { View, Text, StyleSheet, FlatList, TouchableOpacity, Alert } from 'react
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import { ArrowLeft, Plus, CreditCard as Edit2, Trash2, Building2, Globe, Phone, MapPin } from 'lucide-react-native';
-import { supabase } from '../../../lib/supabase';
+import { useLocalInstitutions } from '@/src/hooks/local/useLocalInstitutions';
+import { InstitutionsRepository } from '@/src/repositories/InstitutionsRepository';
+import uuid from 'react-native-uuid';
 import { Card } from '../../../components/ui/Card';
 import { BottomSheet } from '../../../components/ui/BottomSheet';
 import { Input } from '../../../components/ui/Input';
@@ -11,7 +13,8 @@ import { Button } from '../../../components/ui/Button';
 import { Select } from '../../../components/ui/Select';
 import { EmptyState } from '../../../components/ui/EmptyState';
 import { Badge } from '../../../components/ui/Badge';
-import { colors, spacing, typography, radius } from '../../../constants/theme';
+import { colors, spacing, typography, radius } from '../../../src/constants/theme';
+
 
 const INSTITUTION_TYPES = [
   { value: 'bank', label: 'Banco' },
@@ -30,11 +33,11 @@ const TYPE_COLORS: Record<string, string> = {
   exchange: '#F97316', other: colors.textMuted,
 };
 
-const INSTITUTION_COLORS = ['#3B82F6','#10B981','#F59E0B','#EF4444','#06B6D4','#8B5CF6','#EC4899','#F97316'];
+const INSTITUTION_COLORS = ['#3B82F6', '#10B981', '#F59E0B', '#EF4444', '#06B6D4', '#8B5CF6', '#EC4899', '#F97316'];
 
 export default function InstitutionsScreen() {
-  const [institutions, setInstitutions] = useState<any[]>([]);
-  const [loading, setLoading] = useState(true);
+  /* const [institutions, setInstitutions] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true); */
   const [showForm, setShowForm] = useState(false);
   const [editItem, setEditItem] = useState<any>(null);
   const [name, setName] = useState('');
@@ -45,37 +48,99 @@ export default function InstitutionsScreen() {
   const [color, setColor] = useState(INSTITUTION_COLORS[0]);
   const [saving, setSaving] = useState(false);
 
-  const fetchInstitutions = useCallback(async () => {
-    setLoading(true);
-    const { data } = await supabase.from('institutions').select('*').order('name');
-    setInstitutions(data || []);
-    setLoading(false);
-  }, []);
+  const {
+    institutions,
+    loading,
+    reload: fetchInstitutions
+  } = useLocalInstitutions();
+  console.log('InstitutionsScreen render', { institutions, loading });
 
   useEffect(() => { fetchInstitutions(); }, [fetchInstitutions]);
 
-  const openNew = () => { setEditItem(null); setName(''); setType('bank'); setCountry(''); setWebsite(''); setPhone(''); setColor(INSTITUTION_COLORS[0]); setShowForm(true); };
-  const openEdit = (item: any) => { setEditItem(item); setName(item.name || ''); setType(item.type || 'bank'); setCountry(item.country || ''); setWebsite(item.website || ''); setPhone(item.phone || ''); setColor(item.color || INSTITUTION_COLORS[0]); setShowForm(true); };
-
-  const handleSave = async () => {
-    if (!name.trim()) { Alert.alert('Error', 'El nombre es requerido'); return; }
-    setSaving(true);
-    const payload = { name: name.trim(), type, country: country.trim() || null, website: website.trim() || null, phone: phone.trim() || null, color };
-    if (editItem) {
-      await supabase.from('institutions').update(payload).eq('id', editItem.id);
-      setInstitutions(prev => prev.map(i => i.id === editItem.id ? { ...i, ...payload } : i));
-    } else {
-      const { data } = await supabase.from('institutions').insert(payload).select().single();
-      if (data) setInstitutions(prev => [...prev, data]);
-    }
-    setSaving(false); setShowForm(false);
+  const openNew = () => {
+    setEditItem(null);
+    setName(''); setType('bank');
+    setCountry('');
+    setWebsite('');
+    setPhone('');
+    setColor(INSTITUTION_COLORS[0]);
+    setShowForm(true);
   };
 
+  const openEdit = (item: any) => {
+    setEditItem(item);
+    setName(item.name || '');
+    setType(item.type || 'bank');
+    setCountry(item.country || '');
+    setWebsite(item.website || '');
+    setPhone(item.phone || '');
+    setColor(item.color || INSTITUTION_COLORS[0]);
+    setShowForm(true);
+  };
+
+  const handleSave = async () => {
+    if (!name.trim()) {
+      Alert.alert(
+        'Error',
+        'El nombre es requerido'
+      );
+      return;
+    }
+    try {
+      setSaving(true);
+      const payload = {
+        name: name.trim(),
+        type,
+        country: country.trim() || null,
+        website: website.trim() || null,
+        phone: phone.trim() || null,
+        color
+      };
+      if (editItem) {
+        await InstitutionsRepository.update(
+          editItem.id,
+          payload
+        );
+      } else {
+        await InstitutionsRepository.create({
+          id: uuid.v4(),
+          ...payload,
+          created_at: new Date().toISOString()
+        });
+      }
+      await fetchInstitutions();
+      setShowForm(false);
+    } catch (err) {
+      console.error(
+        'Error saving institution',
+        err
+      );
+    } finally {
+      setSaving(false);
+    }
+  };
   const handleDelete = (item: any) => {
-    Alert.alert('Eliminar institución', `¿Eliminar "${item.name}"? Las cuentas asociadas quedarán sin institución.`, [
-      { text: 'Cancelar', style: 'cancel' },
-      { text: 'Eliminar', style: 'destructive', onPress: async () => { await supabase.from('institutions').delete().eq('id', item.id); setInstitutions(prev => prev.filter(i => i.id !== item.id)); } },
-    ]);
+    Alert.alert(
+      'Eliminar institución',
+      `¿Eliminar "${item.name}"?`,
+      [
+        {
+          text: 'Cancelar',
+          style: 'cancel'
+        },
+        {
+          text: 'Eliminar',
+          style: 'destructive',
+          onPress: async () => {
+            await InstitutionsRepository.delete(
+              item.id
+            );
+            fetchInstitutions();
+          }
+        }
+      ]
+    );
+
   };
 
   const typeLabel = (type: string) => INSTITUTION_TYPES.find(t => t.value === type)?.label || type;
@@ -94,7 +159,7 @@ export default function InstitutionsScreen() {
 
       <FlatList
         data={institutions}
-        keyExtractor={(item: any) => String(item.id)}
+        keyExtractor={(item: any) => item.id}
         contentContainerStyle={styles.listContent}
         refreshing={loading}
         onRefresh={fetchInstitutions}

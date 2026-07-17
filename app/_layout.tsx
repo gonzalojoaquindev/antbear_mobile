@@ -1,20 +1,73 @@
-import { useEffect } from 'react';
+/* import { useEffect, useState } from 'react';
 import { Stack, router } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { useFrameworkReady } from '@/hooks/useFrameworkReady';
-import { AuthProvider, useAuth } from '../context/AuthContext';
+import { useFrameworkReady } from '@/src/hooks/useFrameworkReady';
+import { AuthProvider, useAuth } from '../src/context/AuthContext';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
+import { initDB } from '../src/database/db';
+import { initialSync } from '@/src/services/boostrap/initialSync';
+
+
+
+export default function RootLayout() {
+
+  useFrameworkReady();
+
+  const [dbReady, setDbReady] = useState(false);
+
+  useEffect(() => {
+
+    async function setupDatabase() {
+      try {
+        await initDB();
+        console.log('✅ SQLite lista');
+        await initialSync();
+        setDbReady(true);
+      } catch (err) {
+        console.error('❌ Error SQLite', err);
+      }
+    }
+
+    setupDatabase();
+
+  }, []);
+
+  if (!dbReady) {
+    return null;
+  }
+
+  return (
+    <SafeAreaProvider>
+      <AuthProvider>
+        <StatusBar style="light" />
+        <RootNavigator />
+      </AuthProvider>
+    </SafeAreaProvider>
+  );
+} */
+
+import { useEffect, useRef, useState } from 'react';
+import { Stack, router } from 'expo-router';
+import { StatusBar } from 'expo-status-bar';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
+
+import { AuthProvider, useAuth } from '../src/context/AuthContext';
+import { bootstrapApp } from '@/src/services/bootstrap/bootstrapService';
+import { useNetworkStatus } from '@/src/hooks/useNetworkStatus';
+import { syncAllPending } from '@/src/services/sync/syncAllPending';
+import { initializeMasterData } from '@/src/services/bootstrap/initializeMasterData';
+import { db } from '@/src/database/db';
+import { useDrizzleStudio } from 'expo-drizzle-studio-plugin';
+
 function RootNavigator() {
+  useDrizzleStudio(db);
   const { user, loading } = useAuth();
 
   useEffect(() => {
     if (loading) return;
-    if (user) {
-      router.replace('/(tabs)');
-    } else {
-      router.replace('/(auth)/login');
-    }
+
+    router.replace(user ? '/(tabs)' : '/(auth)/login');
   }, [user, loading]);
 
   return (
@@ -26,13 +79,64 @@ function RootNavigator() {
   );
 }
 
+function AppBootstrap() {
+  const { session, loading } = useAuth();
+  const { isInternetReachable } = useNetworkStatus();
+  const [ready, setReady] = useState(false);
+  const isSyncingRef = useRef(false);
+
+  useEffect(() => {
+    if (loading) return;
+
+    const run = async () => {
+      try {
+        await bootstrapApp(session);
+
+        // 👇 NUEVO
+        await initializeMasterData();
+      } catch (error) {
+        console.error('Error bootstrap:', error);
+      } finally {
+        setReady(true);
+      }
+    };
+
+    run();
+  }, [loading, session]);
+
+  useEffect(() => {
+    if (!ready || !isInternetReachable || isSyncingRef.current) {
+      return;
+    }
+
+    const synchronizePending = async () => {
+      isSyncingRef.current = true;
+      try {
+        await syncAllPending();
+      } catch (err) {
+        console.warn(
+          '⚠️ Error sincronizando pendientes al reconectar en AppBootstrap:',
+          err
+        );
+      } finally {
+        isSyncingRef.current = false;
+      }
+    };
+
+    synchronizePending();
+  }, [isInternetReachable, ready]);
+
+  if (!ready) return null;
+
+  return <RootNavigator />;
+}
+
 export default function RootLayout() {
-  useFrameworkReady();
   return (
     <SafeAreaProvider>
       <AuthProvider>
         <StatusBar style="light" />
-        <RootNavigator />
+        <AppBootstrap />
       </AuthProvider>
     </SafeAreaProvider>
   );
