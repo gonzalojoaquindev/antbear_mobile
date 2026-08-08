@@ -8,11 +8,13 @@ import { X, CreditCard as Edit3, Save, Trash2, Calendar, Repeat, ChevronDown, Ci
 import { supabase } from '../../lib/supabase';
 import { Select } from '../ui/Select';
 import { Input } from '../ui/Input';
+import { DateField } from '../ui/DateField';
 import { Button } from '../ui/Button';
 import { Badge } from '../ui/Badge';
 import { MarkPaidModal } from './MarkPaidModal';
 import { colors, spacing, typography, radius } from '../../src/constants/theme';
-import { formatCurrency, formatDate } from '../../src/utils/format';
+import { formatCurrency, formatDate, formatAmountInput, parseAmountInput } from '../../src/utils/format';
+import { resolvePlanTypeId } from '../../src/domain/plannedTransactions/resolvePlanType';
 
 const { height: SCREEN_H } = Dimensions.get('window');
 
@@ -99,13 +101,14 @@ interface Props {
     onCancelScheduled: (id: string) => Promise<any>;
     accounts?: any[];
     accountsLoading?: boolean;
+    plannedTransactionTypes?: any[];
 
 }
 
 export function PlannedDetailSheet({
     visible, item, scheduledItems, onClose,
     onUpdate, onDelete, onUpdateScheduled, onCancelScheduled, accounts,
-    accountsLoading,
+    accountsLoading, plannedTransactionTypes = [],
 }: Props) {
     const slideAnim = useRef(new Animated.Value(SCREEN_H)).current;
 
@@ -175,7 +178,19 @@ export function PlannedDetailSheet({
     /* ── handlers ────────────────────────────────────────────────── */
     const handleSave = async () => {
         setSaving(true);
+        const endsVal = ends ? parseInt(ends) : null;
         const payload: any = {
+            // Campos que este formulario no edita: se preservan tal cual venían
+            // en `item`, porque el UPDATE sobrescribe la fila completa y de lo
+            // contrario quedarían en null en cada edición.
+            category_id: item.category_id ?? null,
+            subcategory_id: item.subcategory_id ?? null,
+            benefited_id: item.benefited_id ?? null,
+            origin_account_id: item.origin_account_id ?? null,
+            destination_account_id: item.destination_account_id ?? null,
+            type_transaction_id: item.type_transaction_id ?? null,
+            pac: item.pac ?? 0,
+
             title: title.trim() || '—',
             notes: notes.trim() || null,
             currency,
@@ -186,7 +201,11 @@ export function PlannedDetailSheet({
             every: parseInt(every) || 1,
             interval: interval || null,
             repeat_interval: parseInt(every) || 1,
-            ends: ends ? parseInt(ends) : null,
+            ends: endsVal,
+            total_amount: is_recurrent && endsVal ? amountVal * endsVal : null,
+            // Se recalcula junto con is_recurrent/ends para que no quede
+            // desincronizado del tipo real de la planificación (ver NewPlanForm).
+            type_planned_transaction_id: resolvePlanTypeId(is_recurrent, endsVal, plannedTransactionTypes),
         };
         // update amount fields
         const isIncome = item.type_transaction_id === 2 || item.type === 'IDD';
@@ -338,9 +357,9 @@ export function PlannedDetailSheet({
                                         <Text style={[s.amountPrefix, { color: tColor }]}>$</Text>
                                         <TextInput
                                             style={[s.amountText, { color: tColor }]}
-                                            value={amount}
-                                            onChangeText={setAmount}
-                                            keyboardType="decimal-pad"
+                                            value={formatAmountInput(amount)}
+                                            onChangeText={(v) => setAmount(parseAmountInput(v))}
+                                            keyboardType="number-pad"
                                             selectTextOnFocus
                                             placeholderTextColor={colors.textMuted}
                                         />
@@ -361,35 +380,18 @@ export function PlannedDetailSheet({
                                     />
                                 </View>
 
-                                <View style={s.fieldWrap}>
-                                    <Text style={s.fieldLabel}>Fecha primer pago</Text>
-                                    <View style={s.dateInput}>
-                                        <Calendar size={15} color={colors.textMuted} />
-                                        <TextInput
-                                            style={s.dateText}
-                                            value={firstPayment}
-                                            onChangeText={setFirstPayment}
-                                            placeholder="YYYY-MM-DD"
-                                            placeholderTextColor={colors.textMuted}
-                                            keyboardType="numeric"
-                                        />
-                                    </View>
-                                </View>
+                                <DateField
+                                    label="Fecha primer pago"
+                                    value={firstPayment}
+                                    onChange={setFirstPayment}
+                                />
 
-                                <View style={s.fieldWrap}>
-                                    <Text style={s.fieldLabel}>Fecha límite (opcional)</Text>
-                                    <View style={s.dateInput}>
-                                        <Calendar size={15} color={colors.textMuted} />
-                                        <TextInput
-                                            style={s.dateText}
-                                            value={deadline}
-                                            onChangeText={setDeadline}
-                                            placeholder="YYYY-MM-DD"
-                                            placeholderTextColor={colors.textMuted}
-                                            keyboardType="numeric"
-                                        />
-                                    </View>
-                                </View>
+                                <DateField
+                                    label="Fecha límite (opcional)"
+                                    value={deadline}
+                                    onChange={setDeadline}
+                                    minDate={firstPayment}
+                                />
 
                                 <View style={s.toggleRow}>
                                     <Text style={s.fieldLabel}>Repetir</Text>
@@ -451,6 +453,18 @@ export function PlannedDetailSheet({
                                 </View>
                             </View>
                         )}
+                        {/* ── Delete planned ────────────────────────────────── */}
+                        <SectionDiv label="ZONA DE PELIGRO" />
+                        <TouchableOpacity
+                            style={[s.deleteBtn, deleting && { opacity: 0.6 }]}
+                            onPress={handleDelete}
+                            disabled={deleting}
+                        >
+                            {deleting
+                                ? <ActivityIndicator color={colors.error} size="small" />
+                                : <><Trash2 size={16} color={colors.error} /><Text style={s.deleteBtnText}>Eliminar planificación y todas sus cuotas</Text></>
+                            }
+                        </TouchableOpacity>
 
                         {/* ── Scheduled transactions list ───────────────────── */}
                         <SectionDiv label={`CUOTAS PROGRAMADAS (${totalScheduled})`} />
@@ -519,18 +533,7 @@ export function PlannedDetailSheet({
                             })
                         )}
 
-                        {/* ── Delete planned ────────────────────────────────── */}
-                        <SectionDiv label="ZONA DE PELIGRO" />
-                        <TouchableOpacity
-                            style={[s.deleteBtn, deleting && { opacity: 0.6 }]}
-                            onPress={handleDelete}
-                            disabled={deleting}
-                        >
-                            {deleting
-                                ? <ActivityIndicator color={colors.error} size="small" />
-                                : <><Trash2 size={16} color={colors.error} /><Text style={s.deleteBtnText}>Eliminar planificación y todas sus cuotas</Text></>
-                            }
-                        </TouchableOpacity>
+
                     </ScrollView>
                 </Animated.View>
             </KeyboardAvoidingView>

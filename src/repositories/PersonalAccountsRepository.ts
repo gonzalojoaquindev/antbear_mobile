@@ -138,6 +138,64 @@ export class PersonalAccountsRepository {
         return rows;
     }
 
+    // Suma (o resta, con delta negativo) al saldo real de la cuenta en vez de
+    // sobreescribir la fila completa, para reflejar el efecto de una transacción
+    // real (gasto, ingreso o transferencia) sobre personal_accounts.debit.
+    static async adjustDebit(accountId: string, delta: number) {
+
+        if (!accountId || !delta) return;
+
+        await db.runAsync(
+            `
+    UPDATE personal_accounts
+    SET
+      debit = COALESCE(debit, 0) + ?,
+      updated_at = ?,
+      sync_status = ?,
+      sync_action = ?
+    WHERE id = ?
+    `,
+            [
+                delta,
+                new Date().toISOString(),
+                'pending',
+                'update',
+                accountId
+            ]
+        );
+
+    }
+
+    // Consume (o libera, con delta negativo) crédito de la línea/tarjeta:
+    // aumenta credit_used y reduce available_credit en la misma cantidad,
+    // manteniéndolos en sincronía sin sobreescribir el resto de la fila.
+    static async adjustCredit(accountId: string, delta: number) {
+
+        if (!accountId || !delta) return;
+
+        await db.runAsync(
+            `
+    UPDATE personal_accounts
+    SET
+      credit_used = COALESCE(credit_used, 0) + ?,
+      available_credit = COALESCE(available_credit, 0) - ?,
+      updated_at = ?,
+      sync_status = ?,
+      sync_action = ?
+    WHERE id = ?
+    `,
+            [
+                delta,
+                delta,
+                new Date().toISOString(),
+                'pending',
+                'update',
+                accountId
+            ]
+        );
+
+    }
+
     static async getPendingSync() {
 
         const rows = await db.getAllAsync(

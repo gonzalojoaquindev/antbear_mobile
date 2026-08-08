@@ -5,6 +5,7 @@ import { useNetworkStatus } from '@/src/hooks/useNetworkStatus';
 import { ScheduledTransactionsRepository } from '@/src/repositories/ScheduledTransactionsRepository';
 import { syncAllPending } from '@/src/services/sync/syncAllPending';
 import { syncScheduledTransactions } from '@/src/services/syncScheduledTransactions';
+import { syncScheduledTransactionNotifications } from '@/src/services/notifications/scheduledTransactionNotifications';
 
 export function useLocalScheduledTransactions() {
 
@@ -26,6 +27,10 @@ export function useLocalScheduledTransactions() {
 
             const rows = await ScheduledTransactionsRepository.getAll(user.id);
             setScheduledTransactions(rows as any[]);
+
+            // No se espera: no debe demorar la carga en pantalla, y ya
+            // maneja sus propios errores internamente.
+            syncScheduledTransactionNotifications(rows as any[]);
 
         } catch (err) {
             console.error('❌ Error loading scheduled transactions', err);
@@ -79,15 +84,11 @@ export function useLocalScheduledTransactions() {
                 const id = await ScheduledTransactionsRepository.create(payload);
                 await fetchScheduledTransactions();
 
-                // Sincronizar si hay internet
+                // Sincronizar si hay internet, sin bloquear la UI
                 if (isInternetReachable) {
-                    try {
-                        await syncScheduledTransactions();
-                        console.log('✅ Sincronización de transacción programada completada');
-                    } catch (syncErr) {
-                        console.warn('⚠️ Error en sincronización automática:', syncErr);
-                        // No fallar la creación si falla la sync
-                    }
+                    syncScheduledTransactions()
+                        .then(() => console.log('✅ Sincronización de transacción programada completada'))
+                        .catch((syncErr) => console.warn('⚠️ Error en sincronización automática:', syncErr));
                 }
 
                 return {
@@ -123,15 +124,11 @@ export function useLocalScheduledTransactions() {
                 await ScheduledTransactionsRepository.update(id, payload);
                 await fetchScheduledTransactions();
 
-                // Sincronizar si hay internet
+                // Sincronizar si hay internet, sin bloquear la UI
                 if (isInternetReachable) {
-                    try {
-                        await syncScheduledTransactions();
-                        console.log('✅ Sincronización de actualización completada');
-                    } catch (syncErr) {
-                        console.warn('⚠️ Error en sincronización automática:', syncErr);
-                        // No fallar la actualización si falla la sync
-                    }
+                    syncScheduledTransactions()
+                        .then(() => console.log('✅ Sincronización de actualización completada'))
+                        .catch((syncErr) => console.warn('⚠️ Error en sincronización automática:', syncErr));
                 }
 
                 return {
@@ -155,13 +152,11 @@ export function useLocalScheduledTransactions() {
                 await ScheduledTransactionsRepository.softDelete(id);
                 await fetchScheduledTransactions();
 
+                // Sin bloquear la UI
                 if (isInternetReachable) {
-                    try {
-                        await syncAllPending();
-                        console.log('✅ Sincronización automática completada tras eliminar scheduled transaction');
-                    } catch (syncErr) {
-                        console.warn('⚠️ Error en sincronización automática tras eliminar scheduled transaction:', syncErr);
-                    }
+                    syncAllPending()
+                        .then(() => console.log('✅ Sincronización automática completada tras eliminar scheduled transaction'))
+                        .catch((syncErr) => console.warn('⚠️ Error en sincronización automática tras eliminar scheduled transaction:', syncErr));
                 }
 
                 return {

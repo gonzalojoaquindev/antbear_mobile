@@ -2,6 +2,26 @@ import * as Crypto from 'expo-crypto';
 
 const MAX_INFINITE_OCCURRENCES = 750;
 
+// Tope de años a proyectar para periodicidades anuales sin término: 750
+// repeticiones anuales serían 750 años, un horizonte sin sentido. Se limita
+// a la esperanza de vida promedio de una persona en su lugar.
+const MAX_LIFETIME_YEARS = 70;
+
+function isAnnualInterval(interval: unknown): boolean {
+    const value = String(interval ?? '').toLowerCase();
+    return value === 'año' || value === 'años';
+}
+
+// Repeticiones a generar para una planificación periódica sin término
+// (`ends` null). Para intervalos anuales se acota a MAX_LIFETIME_YEARS años
+// de horizonte total (dividido por `every`, ej. cada 2 años -> 35
+// repeticiones), en vez de usar el tope genérico de MAX_INFINITE_OCCURRENCES.
+function getInfiniteRepetitions(planned: any): number {
+    if (!isAnnualInterval(planned.interval)) return MAX_INFINITE_OCCURRENCES;
+    const every = Number(planned.every) || 1;
+    return Math.max(1, Math.round(MAX_LIFETIME_YEARS / every));
+}
+
 export function generateScheduledTransactions(planned: any) {
     console.log("Generando transacciones programadas para:", planned);
     const scheduled = [];
@@ -47,7 +67,7 @@ export function generateScheduledTransactions(planned: any) {
     const repetitions =
         planned.ends != null
             ? planned.ends
-            : MAX_INFINITE_OCCURRENCES;
+            : getInfiniteRepetitions(planned);
 
     let currentDate = new Date(firstPayment);
 

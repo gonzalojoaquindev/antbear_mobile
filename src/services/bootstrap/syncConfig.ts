@@ -131,9 +131,21 @@ export const SYNC_ENTITIES = {
             'execution_date',
             'status'
         ],
-    }
+    },
 
-
+    budgets: {
+        endpoint: 'budgets',
+        table: 'budgets',
+        columns: [
+            'id',
+            'user_id',
+            'category_id',
+            'period_year',
+            'period_month',
+            'amount',
+            'notes',
+        ],
+    },
 
 
 };

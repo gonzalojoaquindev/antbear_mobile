@@ -5,11 +5,12 @@ import {
     KeyboardAvoidingView, ActivityIndicator,
 } from 'react-native';
 import {
-    X, Calendar, CircleCheck as CheckCircle, DollarSign, FileText,
+    X, CircleCheck as CheckCircle, DollarSign, FileText,
     Check, ChevronDown, Wallet,
 } from 'lucide-react-native';
 import { colors, spacing, typography, radius } from '../../src/constants/theme';
-import { formatCurrency, formatDate } from '../../src/utils/format';
+import { formatCurrency, formatDate, formatAmountInput, parseAmountInput } from '../../src/utils/format';
+import { DateField } from '../ui/DateField';
 
 
 interface ScheduledItem {
@@ -24,6 +25,8 @@ interface ScheduledItem {
     title?: string;
     category_name?: string;
     category_icon?: string;
+    subcategory_name?: string;
+    subcategory_icon?: string;
     origin_account_id?: string | number | null;
     origin_account_name?: string;
     benefited_name?: string;
@@ -58,10 +61,11 @@ const STATUS_LABELS: Record<string, string> = {
     overdue: 'Vencida',
 };
 
-const DEBIT_TYPE_IDS = ['DEB', 'AHO', 'EFE'];
+// Un crédito no puede pagar a otro crédito: la cuenta de pago debe tener
+// dinero real, así que se excluyen las cuentas de tipo crédito.
+const CREDIT_ACCOUNT_TYPE_ID = 'a36c44fb-cc44-46fa-b020-c2ab19196d20';
 function isDebitAccount(a: any) {
-    if (!a.code) return true;
-    return DEBIT_TYPE_IDS.includes(a.code);
+    return a.type_id !== CREDIT_ACCOUNT_TYPE_ID;
 }
 
 function PickerModal({ visible, title, onClose, children }: { visible: boolean; title: string; onClose: () => void; children: React.ReactNode }) {
@@ -219,8 +223,8 @@ export function MarkPaidModal({ visible, item, accounts, accountsLoading, onClos
     };
 
     const desc = item.title ?? item.planned?.title ?? '—';
-    const catIcon = item.category_icon ?? item.planned?.category?.icon ?? '';
-    const catName = item.category_name ?? item.planned?.category?.name ?? '';
+    const catIcon = item.subcategory_icon ?? item.category_icon ?? item.planned?.category?.icon ?? '';
+    const catName = item.subcategory_name ?? item.category_name ?? item.planned?.category?.name ?? '';
     const benefited = item.benefited_name ?? '';
     const originAccount = item.origin_account_name ?? '—';
 
@@ -340,10 +344,10 @@ export function MarkPaidModal({ visible, item, accounts, accountsLoading, onClos
                                 <DollarSign size={18} color={colors.success} strokeWidth={2.5} />
                                 <TextInput
                                     style={s.amountText}
-                                    value={realAmount}
-                                    onChangeText={v => { setRealAmount(v); setAmountError(''); }}
-                                    keyboardType="decimal-pad"
-                                    placeholder={String(plannedAmount)}
+                                    value={formatAmountInput(realAmount)}
+                                    onChangeText={v => { setRealAmount(parseAmountInput(v)); setAmountError(''); }}
+                                    keyboardType="number-pad"
+                                    placeholder={formatAmountInput(String(plannedAmount))}
                                     placeholderTextColor={colors.textMuted}
                                     selectTextOnFocus
                                 />
@@ -355,20 +359,11 @@ export function MarkPaidModal({ visible, item, accounts, accountsLoading, onClos
                         </View>
 
                         {/* Real date input */}
-                        <View style={s.fieldWrap}>
-                            <Text style={s.fieldLabel}>Fecha de pago</Text>
-                            <View style={s.dateInput}>
-                                <Calendar size={16} color={colors.textMuted} />
-                                <TextInput
-                                    style={s.dateText}
-                                    value={realDate}
-                                    onChangeText={setRealDate}
-                                    placeholder="YYYY-MM-DD"
-                                    placeholderTextColor={colors.textMuted}
-                                    keyboardType="numeric"
-                                />
-                            </View>
-                        </View>
+                        <DateField
+                            label="Fecha de pago"
+                            value={realDate}
+                            onChange={setRealDate}
+                        />
 
                         {!accountsLoading && debitAccounts.length > 0 ? (
                             <AccountField

@@ -2,12 +2,15 @@ import React, { useState } from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Alert, KeyboardAvoidingView, Platform } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
-import { ArrowLeft, User, Mail, Phone, Calendar, Save, Camera } from 'lucide-react-native';
+import { ArrowLeft, User, Mail, Phone, Save, Camera, CalendarRange } from 'lucide-react-native';
 import { useAuth } from '../../../src/context/AuthContext';
 import { supabase } from '../../../lib/supabase';
 import { Input } from '../../../components/ui/Input';
+import { DateField } from '../../../components/ui/DateField';
 import { Button } from '../../../components/ui/Button';
 import { colors, spacing, typography, radius } from '../../../src/constants/theme';
+import { useAccountingPeriodSettings } from '../../../src/hooks/local/useAccountingPeriodSettings';
+import { getAccountingPeriod } from '../../../src/utils/accountingPeriod';
 
 export default function ProfileScreen() {
   const { user } = useAuth();
@@ -23,6 +26,10 @@ export default function ProfileScreen() {
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [pwdLoading, setPwdLoading] = useState(false);
+
+  const { startDay, setStartDay } = useAccountingPeriodSettings();
+  const periodPreview = getAccountingPeriod(new Date(), startDay, 0);
+  const periodEndDay = periodPreview.end.getDate();
 
   const handleSaveProfile = async () => {
     if (!fullName.trim()) { Alert.alert('Error', 'El nombre es requerido'); return; }
@@ -77,8 +84,47 @@ export default function ProfileScreen() {
             <Input label="Nombre completo" value={fullName} onChangeText={setFullName} placeholder="Tu nombre" autoCapitalize="words" icon={<User size={18} color={colors.textMuted} />} />
             <Input label="Correo electrónico" value={user?.email || ''} onChangeText={() => { }} editable={false} icon={<Mail size={18} color={colors.textMuted} />} />
             <Input label="Teléfono" value={phone} onChangeText={setPhone} placeholder="+56 9 1234 5678" keyboardType="phone-pad" icon={<Phone size={18} color={colors.textMuted} />} />
-            <Input label="Fecha de nacimiento" value={birthday} onChangeText={setBirthday} placeholder="YYYY-MM-DD" icon={<Calendar size={18} color={colors.textMuted} />} />
+            <DateField label="Fecha de nacimiento" value={birthday} onChange={setBirthday} maxDate={new Date().toISOString().split('T')[0]} />
             <Button title="Guardar cambios" onPress={handleSaveProfile} loading={loading} icon={<Save size={16} color="#fff" />} />
+          </View>
+
+          {/* Mes contable */}
+          <View style={styles.section}>
+            <View style={styles.sectionTitleRow}>
+              <CalendarRange size={18} color={colors.textPrimary} />
+              <Text style={[styles.sectionTitle, { marginBottom: 0 }]}>Mes contable</Text>
+            </View>
+            <Text style={styles.helperText}>
+              Elige el día en que empieza tu mes contable, útil si recibes tu sueldo antes de fin de mes
+              (por ejemplo el día 25).
+            </Text>
+
+            <View style={styles.dayGrid}>
+              {Array.from({ length: 28 }, (_, i) => i + 1).map(day => {
+                const active = day === startDay;
+                return (
+                  <TouchableOpacity
+                    key={day}
+                    style={[styles.dayChip, active && styles.dayChipActive]}
+                    onPress={() => setStartDay(day)}
+                    activeOpacity={0.8}
+                  >
+                    <Text style={[styles.dayChipText, active && styles.dayChipTextActive]}>
+                      {day}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+
+            <View style={styles.periodPreview}>
+              <Text style={styles.periodPreviewLabel}>Tu mes contable actual</Text>
+              <Text style={styles.periodPreviewValue}>
+                {startDay === 1
+                  ? periodPreview.label
+                  : `Del ${startDay} al ${periodEndDay} de cada mes`}
+              </Text>
+            </View>
           </View>
 
           {/* Cambiar contraseña */}
@@ -111,4 +157,14 @@ const styles = StyleSheet.create({
   sectionTitle: { ...typography.h4, color: colors.textPrimary, marginBottom: spacing.md },
   successBox: { backgroundColor: `${colors.success}15`, borderWidth: 1, borderColor: `${colors.success}40`, borderRadius: radius.md, padding: spacing.sm, marginBottom: spacing.md },
   successText: { ...typography.body, color: colors.success },
+  sectionTitleRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs, marginBottom: spacing.sm },
+  helperText: { ...typography.caption, color: colors.textMuted, marginBottom: spacing.md, lineHeight: 16 },
+  dayGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs, marginBottom: spacing.md },
+  dayChip: { width: 38, height: 38, borderRadius: radius.md, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.bgInput, borderWidth: 1, borderColor: colors.border },
+  dayChipActive: { backgroundColor: `${colors.primary}20`, borderColor: colors.primary },
+  dayChipText: { ...typography.body, fontSize: 13, color: colors.textSecondary },
+  dayChipTextActive: { color: colors.primary, fontWeight: '700' },
+  periodPreview: { backgroundColor: `${colors.primary}12`, borderWidth: 1, borderColor: `${colors.primary}30`, borderRadius: radius.md, padding: spacing.sm, },
+  periodPreviewLabel: { ...typography.caption, color: colors.textMuted, marginBottom: 2 },
+  periodPreviewValue: { ...typography.body, color: colors.textPrimary, fontWeight: '600', textTransform: 'capitalize' },
 });

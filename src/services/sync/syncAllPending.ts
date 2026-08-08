@@ -6,6 +6,7 @@ import { syncSubcategories } from '../syncSubcategories';
 import { syncBenefited } from '../syncBenefited';
 import { syncInstitutions } from '../syncInstitutions';
 import { syncPersonalAccounts } from '../syncPersonalAccounts';
+import { syncBudgets } from '../syncBudgets';
 
 let isSyncing = false;
 
@@ -26,6 +27,7 @@ export async function syncAllPending() {
         await syncPlannedTransactions();
         await syncScheduledTransactions();
         await syncTransactions();
+        await syncBudgets();
         console.log('✅ Sincronización pendiente completada');
     } finally {
         isSyncing = false;

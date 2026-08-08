@@ -10,10 +10,14 @@ import {
 /* import { useLocalSubcategories } from '../../src/hooks/local/useLocalSubcategories';
 import { useLocalBenefited } from '../../src/hooks/local/useLocalBenefited'; */
 import { Input } from '../ui/Input';
+import { AmountInput } from '../ui/AmountInput';
+import { DateField } from '../ui/DateField';
 import { Button } from '../ui/Button';
 import { Select } from '../ui/Select';
 import { BrandIcon, hasBrandIcon } from '../ui/BrandIcon';
 import { colors, spacing, typography, radius } from '../../src/constants/theme';
+import { formatCurrency } from '../../src/utils/format';
+import { resolvePlanTypeId } from '../../src/domain/plannedTransactions/resolvePlanType';
 
 // Elimina TX_MODES completo y pon esto:
 const TX_META: Record<string, { color: string; icon: React.ComponentType<any> }> = {
@@ -203,36 +207,6 @@ function BenefitedPicker({ visible, onClose, benefited, selectedId, onSelect }: 
   );
 }
 
-/* ─── Planned Type picker ──────────────────────────────────────── */
-function PlannedTypePicker({ visible, onClose, plannedTransactionTypes, selectedId, onSelect }: any) {
-  return (
-    <PickerModal visible={visible} title="Tipo de plan" onClose={onClose}>
-      <ScrollView style={{ maxHeight: 420 }} keyboardShouldPersistTaps="handled">
-        <TouchableOpacity style={[catS.row, !selectedId && catS.rowSel]} onPress={() => { onSelect(''); onClose(); }}>
-          <Text style={catS.emoji}>—</Text>
-          <Text style={[catS.label, !selectedId && catS.labelSel]}>Sin tipo</Text>
-          {!selectedId && <Check size={14} color={colors.primary} />}
-        </TouchableOpacity>
-        {plannedTransactionTypes.map((type: any) => {
-          const sel = selectedId === String(type.id);
-          return (
-            <TouchableOpacity key={type.id} style={[catS.row, sel && catS.rowSel]} onPress={() => { onSelect(String(type.id)); onClose(); }}>
-              <Text style={catS.emoji}>👤</Text>
-              <View style={{ flex: 1 }}>
-                <Text style={[catS.label, sel && catS.labelSel]}>{type.name}</Text>
-                {type.type && <Text style={accS.sub}>{type.type}</Text>}
-              </View>
-              {sel && <Check size={14} color={colors.primary} />}
-            </TouchableOpacity>
-          );
-        })}
-        <View style={{ height: 32 }} />
-      </ScrollView>
-    </PickerModal>
-  );
-}
-
-
 /* ─── Field trigger ─────────────────────────────────────────── */
 function FieldTrigger({ label, value, placeholder, onPress }: { label: string; value: string; placeholder: string; onPress: () => void }) {
   return (
@@ -278,7 +252,6 @@ export interface PlanInitialValues {
   is_recurrent?: boolean;
   every?: string;
   interval?: string;
-  planTypeId?: string;
 }
 
 interface Props {
@@ -310,7 +283,6 @@ export function NewPlanForm({ transactionTypes, plannedTransactionTypes, account
   const [subcategoryId, setSubcategoryId] = useState(initialValues?.subcategoryId ?? '');
   const [benefitedId, setBenefitedId] = useState(initialValues?.benefitedId ?? '');
   const [notes, setnotes] = useState('');
-  const [planTypeId, setPlanTypeId] = useState(initialValues?.planTypeId ?? 'eec18870-40c0-4e84-9eb5-190ab2f4232f');
 
   // Planning-specific
   const [firstPayment, setFirstPayment] = useState(initialValues?.firstPayment ?? new Date().toISOString().split('T')[0]);
@@ -330,7 +302,6 @@ export function NewPlanForm({ transactionTypes, plannedTransactionTypes, account
   const [showOrigin, setShowOrigin] = useState(false);
   const [showDest, setShowDest] = useState(false);
   const [showBen, setShowBen] = useState(false);
-  const [showTypePlan, setShowTypePlan] = useState(false);
 
   const [loading, setLoading] = useState(false);
   const [errors, setErrors] = useState<any>({});
@@ -362,13 +333,16 @@ export function NewPlanForm({ transactionTypes, plannedTransactionTypes, account
   const originLabel = originAcc ? `${originAcc.name}${originAcc.institution?.name ? ` · ${originAcc.institution.name}` : ''}` : '';
   const destLabel = destAcc ? `${destAcc.name}${destAcc.institution?.name ? ` · ${destAcc.institution.name}` : ''}` : '';
   const selectedBen = benefited.find((b: any) => String(b.id) === benefitedId);
-  const selectTypePlan = plannedTransactionTypes.find((t: any) => String(t.id) === planTypeId);
   /*   const selectedMode = TX_MODES.find(m => m.id === modeId); */
 
   // Computed total_amount
   const amountVal = parseFloat(amount) || 0;
   const endsVal = parseInt(ends) || 0;
   const totalAmount = is_recurrent && endsVal > 0 ? amountVal * endsVal : null;
+
+  // Tipo de plan derivado automáticamente de is_recurrent/ends (ver resolvePlanType.ts):
+  // sin repetición -> Futura, con repetición y fin -> Recurrente, sin fin -> Periódica.
+  const planTypeId = resolvePlanTypeId(is_recurrent, endsVal, plannedTransactionTypes);
   // Efecto destino:
   useEffect(() => {
     if (selectedType?.code !== 'TEC') setDestId('');
@@ -420,7 +394,6 @@ export function NewPlanForm({ transactionTypes, plannedTransactionTypes, account
       every: parseInt(every) || 1,
       interval: is_recurrent ? interval : null,
       /*  is_recurrent_type: is_recurrent ? interval : 'none', */
-      every: parseInt(every) || 1,
       ends: endsVal || null,
       total_amount: totalAmount,
 
@@ -466,19 +439,12 @@ export function NewPlanForm({ transactionTypes, plannedTransactionTypes, account
         })}
       </View>
 
-      {/* Plan type */}
-      {/*  <Select label="Tipo de planificación" value={planTypeId} options={PLAN_TYPE_OPTIONS} onChange={setPlanTypeId} /> */}
-
-      {/* Tipo de plan */}
-      <FieldTrigger label="Tipo de plan perso" value={selectTypePlan ? `${selectTypePlan.name}` : ''} placeholder="Sin tipo" onPress={() => setShowTypePlan(true)} />
-
       {/* Amount */}
-      <Input
+      <AmountInput
         label="Monto"
         value={amount}
         onChangeText={setAmount}
         placeholder="0"
-        keyboardType="decimal-pad"
         error={errors.amount}
         inputStyle={{ fontSize: 24, fontWeight: '700' as const, color: mode.color }}
         icon={<Text style={[styles.amountCurrency, { color: mode.color }]}>$</Text>}
@@ -520,10 +486,10 @@ export function NewPlanForm({ transactionTypes, plannedTransactionTypes, account
       <Section title="Fechas y recurrencia" />
 
       {/* First payment */}
-      <Input label="Primera fecha de pago" value={firstPayment} onChangeText={setFirstPayment} placeholder="YYYY-MM-DD" keyboardType="numeric" error={errors.firstPayment} />
+      <DateField label="Primera fecha de pago" value={firstPayment} onChange={setFirstPayment} error={errors.firstPayment} />
 
       {/* Deadline */}
-      <Input label="Fecha límite (opcional)" value={deadline} onChangeText={setDeadline} placeholder="YYYY-MM-DD" keyboardType="numeric" />
+      <DateField label="Fecha límite (opcional)" value={deadline} onChange={setDeadline} minDate={firstPayment} />
 
       {/* is_recurrent toggle */}
       <ToggleRow label="Repetir" value={is_recurrent} onChange={setIs_recurrent} />
@@ -552,7 +518,7 @@ export function NewPlanForm({ transactionTypes, plannedTransactionTypes, account
           {totalAmount ? (
             <View style={styles.totalBox}>
               <Text style={styles.totalLabel}>Monto total estimado</Text>
-              <Text style={styles.totalValue}>{endsVal} × ${amountVal.toLocaleString()} = <Text style={{ color: mode.color }}>${totalAmount.toLocaleString()}</Text></Text>
+              <Text style={styles.totalValue}>{endsVal} × {formatCurrency(amountVal)} = <Text style={{ color: mode.color }}>{formatCurrency(totalAmount)}</Text></Text>
             </View>
           ) : null}
         </>
@@ -578,7 +544,6 @@ export function NewPlanForm({ transactionTypes, plannedTransactionTypes, account
       <AccountPicker visible={showOrigin} title={modeId === 2 ? 'Cuenta destino' : 'Cuenta origen'} onClose={() => setShowOrigin(false)} accounts={debitAccounts} selectedId={originId} onSelect={setOriginId} />
       <AccountPicker visible={showDest} title="Cuenta destino" onClose={() => setShowDest(false)} accounts={debitAccounts} selectedId={destId} excludeId={originId} onSelect={setDestId} />
       <BenefitedPicker visible={showBen} onClose={() => setShowBen(false)} benefited={benefited} selectedId={benefitedId} onSelect={setBenefitedId} />
-      <PlannedTypePicker visible={showTypePlan} onClose={() => setShowTypePlan(false)} plannedTransactionTypes={plannedTransactionTypes} selectedId={planTypeId} onSelect={setPlanTypeId} />
     </View>
   );
 }

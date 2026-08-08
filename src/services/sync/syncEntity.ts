@@ -34,8 +34,8 @@ export async function syncEntity({
 
         console.log(`📤 Sincronizando ${pending.length} registros de ${endpoint}...`);
 
-        for (const item of pending) {
-            const localId = item.id
+        const syncOne = async (item: any) => {
+            const localId = item.id;
             const payload = {
                 ...item,
                 id: localId,
@@ -77,7 +77,15 @@ export async function syncEntity({
                 );
 
             }
+        };
 
+        // Se envían en lotes concurrentes en vez de uno por uno: con cientos de
+        // registros pendientes (ej: una planificación sin término), sincronizar
+        // secuencialmente puede tardar minutos.
+        const CONCURRENCY = 8;
+        for (let i = 0; i < pending.length; i += CONCURRENCY) {
+            const batch = pending.slice(i, i + CONCURRENCY);
+            await Promise.all(batch.map(syncOne));
         }
 
     } catch (err) {

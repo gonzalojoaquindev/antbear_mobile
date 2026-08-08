@@ -59,6 +59,7 @@ import { syncAllPending } from '@/src/services/sync/syncAllPending';
 import { initializeMasterData } from '@/src/services/bootstrap/initializeMasterData';
 import { db } from '@/src/database/db';
 import { useDrizzleStudio } from 'expo-drizzle-studio-plugin';
+import { requestNotificationPermissions } from '@/src/services/notifications/scheduledTransactionNotifications';
 
 function RootNavigator() {
   useDrizzleStudio(db);
@@ -94,6 +95,10 @@ function AppBootstrap() {
 
         // 👇 NUEVO
         await initializeMasterData();
+
+        // No bloquea el arranque si el usuario no da permiso: las
+        // notificaciones simplemente no se agendan (ver syncScheduledTransactionNotifications).
+        requestNotificationPermissions();
       } catch (error) {
         console.error('Error bootstrap:', error);
       } finally {

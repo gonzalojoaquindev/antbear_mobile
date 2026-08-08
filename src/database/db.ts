@@ -379,6 +379,31 @@ export async function initDB() {
   `);
   console.log('✅ Tabla transactions creada');
 
+  /* Tabla budgets ------------------------------- */
+  await db.execAsync(`
+    CREATE TABLE IF NOT EXISTS budgets(
+    id TEXT PRIMARY KEY NOT NULL,
+    user_id TEXT,
+    category_id TEXT,
+    period_year INTEGER NOT NULL,
+    period_month INTEGER NOT NULL,
+    amount REAL NOT NULL DEFAULT 0,
+    notes TEXT,
+    sync_status TEXT,
+    sync_action TEXT,
+    created_at TEXT,
+    updated_at TEXT,
+    deleted_at TEXT,
+    FOREIGN KEY(category_id) REFERENCES categories(id)
+  );
+  `);
+  console.log('✅ Tabla budgets creada');
+
+  await db.execAsync(`
+    CREATE INDEX IF NOT EXISTS idx_budgets_user_period
+    ON budgets(user_id, period_year, period_month);
+  `);
+
   await db.execAsync(`
     DROP VIEW IF EXISTS scheduled_vs_real;
 

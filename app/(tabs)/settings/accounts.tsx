@@ -531,20 +531,26 @@ function AccountCard({
     ); */
 
   const selectedType = accountTypes.find(t => t.id === typeId);
-  const isCreditAccount =
-    selectedType?.code === "CRE" ||
-    selectedType?.code === "CCO";
+  const isCreditCard = selectedType?.code === "CRE";
+  const isCheckingAccount = selectedType?.code === "CCO";
+
+  const creditLimit = Number(account.credit_limit || 0);
+  const creditUsed = Number(account.credit_used || 0);
+
+  const usedPercent =
+    creditLimit > 0
+      ? Math.min((creditUsed / creditLimit) * 100, 100)
+      : 0;
 
   return (
 
     <Card
-      style={[
-        styles.accountCard,
-        {
-          borderLeftColor:
-            accentColor,
-          borderLeftWidth: 3
-        }
+      style={[styles.accountCard,
+      {
+        borderLeftColor:
+          accentColor,
+        borderLeftWidth: 3
+      }
       ]}
     >
 
@@ -561,7 +567,7 @@ function AccountCard({
         >
 
           {
-            isCreditAccount
+            isCreditCard
               ? (
                 <CreditCard
                   size={18}
@@ -663,87 +669,112 @@ function AccountCard({
       </View>
 
       {
-        isCreditAccount
-          ? (
+        isCreditCard ? (
+
+          <View style={styles.metricsGrid}>
+
+            <MetricItem
+              label="Límite"
+              value={formatCurrency(account.credit_limit || 0)}
+              color={colors.textPrimary}
+            />
+
+            <MetricItem
+              label="Usado"
+              value={formatCurrency(account.credit_used || 0)}
+              color={colors.warning}
+            />
+
+            <MetricItem
+              label="Disponible"
+              value={formatCurrency(account.available_credit || 0)}
+              color={colors.success}
+            />
+
+          </View>
+
+        ) : isCheckingAccount ? (
+
+          <>
 
             <View style={styles.metricsGrid}>
 
               <MetricItem
-                label="Límite"
-                value={
-                  formatCurrency(
-                    account.credit_limit || 0
-                  )
-                }
-                color={colors.textPrimary}
-              />
-
-              <MetricItem
-                label="Usado"
-                value={
-                  formatCurrency(
-                    account.credit_used || 0
-                  )
-                }
-                color={colors.warning}
-              />
-
-              <MetricItem
-                label="Disponible"
-                value={
-                  formatCurrency(
-                    account.available_credit || 0
-                  )
-                }
+                label="Débito"
+                value={formatCurrency(account.debit || 0)}
                 color={colors.success}
               />
 
-              {
-                account.payment_date && (
+              <MetricItem
+                label="Línea de crédito"
+                value={formatCurrency(account.credit_limit || 0)}
+                color={colors.primary}
+              />
 
-                  <MetricItem
-                    label="Día de pago"
-                    value={
-                      String(account.payment_date)
+            </View>
+
+            <View style={styles.progressContainer}>
+
+              <View style={styles.progressHeader}>
+
+                <Text style={styles.progressTitle}>
+                  Uso de línea de crédito
+                </Text>
+
+                <Text style={styles.progressPercent}>
+                  {usedPercent.toFixed(0)}%
+                </Text>
+
+              </View>
+
+              <View style={styles.progressBar}>
+
+                <View
+                  style={[
+                    styles.progressFill,
+                    {
+                      width: `${usedPercent}%`
                     }
-                    color={colors.textSecondary}
-                  />
+                  ]}
+                />
 
-                )
-              }
+              </View>
 
-            </View>
+              <View style={styles.progressFooter}>
 
-          )
-          : (
+                <Text style={styles.progressLabel}>
+                  Usado
+                </Text>
 
-            <View style={styles.metricsGrid}>
+                <Text style={styles.progressValue}>
+                  {formatCurrency(account.credit_used || 0)}
+                </Text>
 
-              <MetricItem
-                label="Balance"
-                value={
-                  formatCurrency(
-                    account.balance || 0
-                  )
-                }
-                color={
-                  colors.textPrimary
-                }
-              />
-
-              <MetricItem
-                label="Disponible"
-                value={
-                  formatCurrency(
-                    account.available_total || 0
-                  )
-                }
-                color={colors.success}
-              />
+              </View>
 
             </View>
 
-          )
+          </>
+
+        ) : (
+
+          <View style={styles.metricsGrid}>
+
+            <MetricItem
+              label="Balance"
+              value={formatCurrency(account.balance || 0)}
+              color={colors.textPrimary}
+            />
+
+            <MetricItem
+              label="Disponible"
+              value={formatCurrency(account.available_total || 0)}
+              color={colors.success}
+            />
+
+          </View>
+
+        )
       }
 
     </Card>
@@ -1000,5 +1031,57 @@ const styles = StyleSheet.create({
   deleteButtonText: {
     ...typography.button,
     color: '#fff'
+  },
+
+
+  progressContainer: {
+    marginTop: spacing.md,
+  },
+
+  progressHeader: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    marginBottom: 8,
+  },
+
+  progressTitle: {
+    ...typography.caption,
+    color: colors.textSecondary,
+  },
+
+  progressPercent: {
+    ...typography.caption,
+    fontWeight: "700",
+    color: colors.primary,
+  },
+
+  progressBar: {
+    height: 10,
+    backgroundColor: colors.bgInput,
+    borderRadius: 999,
+    overflow: "hidden",
+  },
+
+  progressFill: {
+    height: "100%",
+    backgroundColor: colors.primary,
+    borderRadius: 999,
+  },
+
+  progressFooter: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    marginTop: 8,
+  },
+
+  progressLabel: {
+    ...typography.caption,
+    color: colors.textMuted,
+  },
+
+  progressValue: {
+    ...typography.body,
+    fontWeight: "600",
+    color: colors.warning,
   }
 });

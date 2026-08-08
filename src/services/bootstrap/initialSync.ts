@@ -14,6 +14,7 @@ export async function initialSync(token: string) {
     await syncEntity("planned_transactions", token);
     await syncEntity("scheduled_transactions", token);
     await syncEntity("transactions", token);
+    await syncEntity("budgets", token);
 
     console.log('✅ Bootstrap completo');
 }

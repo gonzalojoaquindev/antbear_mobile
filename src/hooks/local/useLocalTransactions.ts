@@ -7,8 +7,15 @@ import { useNetworkStatus } from '@/src/hooks/useNetworkStatus';
 
 import { db } from '@/src/database/db';
 import { PlannedTransactionsRepository } from '@/src/repositories/PlannedTransactionsRepository';
+import { PersonalAccountsRepository } from '@/src/repositories/PersonalAccountsRepository';
 import { syncTransactions } from '@/src/services/syncTransactions';
 import { syncAllPending } from '@/src/services/sync/syncAllPending';
+
+// Códigos de transaction_types cuyo efecto sobre personal_accounts.debit se
+// aplica al crear una transacción real (ver comentario en createTransaction).
+const EXPENSE_CODE = 'GCD';
+const INCOME_CODE = 'IDD';
+const TRANSFER_CODE = 'TEC';
 
 type Filters = {
     type_id?: string;
@@ -160,8 +167,12 @@ export function useLocalTransactions(
 
             console.log('Creando transacción con payload: ', payload);
             const id = Crypto.randomUUID();
-            await db.runAsync(
-                `
+            const amount = Number(payload.amount) || 0;
+
+            await db.execAsync('BEGIN');
+            try {
+                await db.runAsync(
+                    `
         INSERT INTO transactions (
           id,
           type_id,
@@ -188,28 +199,68 @@ export function useLocalTransactions(
   ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
 )
         `,
-                [
-                    id,
-                    payload.type_id,
-                    payload.origin_account_id,
-                    payload.destination_account_id || null,
-                    payload.category_id || null,
-                    payload.subcategory_id || null,
-                    payload.benefited_id || null,
-                    user.id,
-                    payload.amount || 0,
-                    payload.title || null,
-                    payload.notes || null,
-                    payload.execution_date || new Date().toISOString(),
-                    payload.currency_id || 'd78be6db-39d2-4ca5-9ce6-3b793313f083',
-                    payload.scheduled_id || null,
-                    payload.scheduled ? 1 : 0,
-                    'pending',
-                    'create',
-                    new Date().toISOString(),
-                    new Date().toISOString(),
-                ]
-            );
+                    [
+                        id,
+                        payload.type_id,
+                        payload.origin_account_id,
+                        payload.destination_account_id || null,
+                        payload.category_id || null,
+                        payload.subcategory_id || null,
+                        payload.benefited_id || null,
+                        user.id,
+                        amount,
+                        payload.title || null,
+                        payload.notes || null,
+                        payload.execution_date || new Date().toISOString(),
+                        payload.currency_id || 'd78be6db-39d2-4ca5-9ce6-3b793313f083',
+                        payload.scheduled_id || null,
+                        payload.scheduled ? 1 : 0,
+                        'pending',
+                        'create',
+                        new Date().toISOString(),
+                        new Date().toISOString(),
+                    ]
+                );
+
+                // Reflejar el efecto de la transacción en el saldo real (debit) de
+                // las cuentas involucradas: gasto resta de origen, ingreso suma a
+                // la cuenta que recibe el dinero, transferencia resta de origen y
+                // suma a destino.
+                //
+                // Para ingresos, distintos flujos guardan la cuenta que recibe el
+                // dinero en campos distintos: NewTransactionForm la guarda en
+                // destination_account_id, mientras que MarkPaidModal (al marcar una
+                // cuota planificada como pagada) siempre usa origin_account_id sin
+                // importar el tipo. Por eso se toma el que esté presente.
+                const typeRow = await db.getFirstAsync<{ code: string }>(
+                    'SELECT code FROM system_types WHERE id = ?',
+                    [payload.type_id]
+                );
+                const typeCode = typeRow?.code;
+
+                if (typeCode === EXPENSE_CODE) {
+                    if (payload.origin_account_id) {
+                        await PersonalAccountsRepository.adjustDebit(payload.origin_account_id, -amount);
+                    }
+                } else if (typeCode === INCOME_CODE) {
+                    const incomeAccountId = payload.origin_account_id || payload.destination_account_id;
+                    if (incomeAccountId) {
+                        await PersonalAccountsRepository.adjustDebit(incomeAccountId, amount);
+                    }
+                } else if (typeCode === TRANSFER_CODE) {
+                    if (payload.origin_account_id) {
+                        await PersonalAccountsRepository.adjustDebit(payload.origin_account_id, -amount);
+                    }
+                    if (payload.destination_account_id) {
+                        await PersonalAccountsRepository.adjustDebit(payload.destination_account_id, amount);
+                    }
+                }
+
+                await db.execAsync('COMMIT');
+            } catch (err) {
+                await db.execAsync('ROLLBACK');
+                throw err;
+            }
 
             await fetchTransactions();
 

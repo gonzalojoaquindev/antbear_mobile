@@ -6,6 +6,8 @@ import {
 import { TrendingDown, TrendingUp, ArrowLeftRight, Search, X, Check, ChevronRight, ChevronDown } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Input } from '../ui/Input';
+import { DateField } from '../ui/DateField';
+import { AmountInput } from '../ui/AmountInput';
 import { Button } from '../ui/Button';
 import { Select } from '../ui/Select';
 import { colors, spacing, typography, radius } from '../../src/constants/theme';
@@ -514,12 +516,11 @@ export function NewTransactionForm({ accounts, benefited, categories, subcategor
       </View>
 
       {/* ── Amount ────────────────────────────────────────── */}
-      <Input
+      <AmountInput
         label="Monto"
         value={amount}
         onChangeText={setAmount}
         placeholder="0"
-        keyboardType="decimal-pad"
         error={errors.amount}
         inputStyle={{ fontSize: 24, fontWeight: '700' as const, color: mode.color }}
         icon={<Text style={[styles.amountCurrency, { color: mode.color }]}>$</Text>}
@@ -592,12 +593,10 @@ export function NewTransactionForm({ accounts, benefited, categories, subcategor
       />
 
       {/* ── Date ──────────────────────────────────────────── */}
-      <Input
+      <DateField
         label="Fecha"
         value={execution_date}
-        onChangeText={setExecutionDate}
-        placeholder="YYYY-MM-DD"
-        keyboardType="numeric"
+        onChange={setExecutionDate}
       />
 
       {/* ── Notes ─────────────────────────────────────────── */}

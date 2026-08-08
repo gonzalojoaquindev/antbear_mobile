@@ -3,6 +3,23 @@ export function formatCurrency(amount: number | null | undefined, currency = 'CL
   return new Intl.NumberFormat('es-CL', { style: 'currency', currency, minimumFractionDigits: 0, maximumFractionDigits: 0 }).format(amount);
 }
 
+// Formats a raw amount input value ("12000") into a display string with
+// thousand separators ("12.000"), for use while the user is typing.
+export function formatAmountInput(raw: string | null | undefined): string {
+  if (!raw) return '';
+  const num = parseFloat(raw.replace(',', '.'));
+  if (isNaN(num)) return '';
+  return Math.trunc(num).toLocaleString('es-CL');
+}
+
+// Strips formatting from a masked amount input, returning a plain digit
+// string ("12.000" -> "12000") suitable for parseFloat and storage.
+export function parseAmountInput(text: string): string {
+  const digits = text.replace(/[^0-9]/g, '');
+  if (digits === '') return '';
+  return String(parseInt(digits, 10));
+}
+
 export function formatDate(date: string | Date | null) {
   if (!date) return '';
   const d = new Date(date);

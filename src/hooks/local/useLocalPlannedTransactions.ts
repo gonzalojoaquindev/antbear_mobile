@@ -5,6 +5,7 @@ import { useNetworkStatus } from '@/src/hooks/useNetworkStatus';
 import { PlannedTransactionsRepository } from '@/src/repositories/PlannedTransactionsRepository';
 import { ScheduledTransactionsRepository } from '@/src/repositories/ScheduledTransactionsRepository';
 import { createPlannedTransactionOffline } from '@/src/services/plannedTransactions/createPlannedTransactionsOffline';
+import { resyncScheduledTransactions } from '@/src/domain/plannedTransactions/resyncScheduledTransactions';
 import { syncAllPending } from '@/src/services/sync/syncAllPending';
 import { syncPlannedTransactions } from '@/src/services/syncPlannedTransactions';
 import { syncScheduledTransactions } from '@/src/services/syncScheduledTransactions';
@@ -14,6 +15,7 @@ export function useLocalPlannedTransactions() {
     const { user } = useAuth();
     const { isInternetReachable } = useNetworkStatus();
     const [plannedTransactions, setPlannedTransactions] = useState<any[]>([]);
+    const [plannedProgress, setPlannedProgress] = useState<any[]>([]);
     const [plannedTransactionTypes, setPlannedTransactionTypes] = useState<any[]>([]);
     const [transactionTypes, setTransactionTypes] = useState<any[]>([]);
     const [loading, setLoading] = useState(true);
@@ -60,6 +62,35 @@ export function useLocalPlannedTransactions() {
 
         }, [user?.id]);
 
+    // Planificaciones con fin definido (futura, recurrente, crédito) junto a su
+    // avance (cuotas pagadas/total, próximo vencimiento). Excluye las periódicas
+    // sin término, que no tienen un total contra el cual medir progreso.
+    const fetchPlannedProgress =
+        useCallback(async () => {
+
+            try {
+
+                if (!user?.id) {
+                    setPlannedProgress([]);
+                    return;
+                }
+
+                const rows =
+                    await PlannedTransactionsRepository.getActiveWithProgress(user.id);
+
+                setPlannedProgress(rows as any[]);
+
+            } catch (err) {
+
+                console.error(
+                    '❌ Error loading planned transactions progress',
+                    err
+                );
+
+            }
+
+        }, [user?.id]);
+
     /* =====================================================
        INITIAL LOAD
     ===================================================== */
@@ -67,10 +98,11 @@ export function useLocalPlannedTransactions() {
     useEffect(() => {
 
         fetchPlannedTransactions();
+        fetchPlannedProgress();
         fetchPlannedTransactionTypes();
         fetchTransactionTypes();
 
-    }, [fetchPlannedTransactions]);
+    }, [fetchPlannedTransactions, fetchPlannedProgress]);
 
     const isSyncingRef = useRef(false);
 
@@ -84,6 +116,7 @@ export function useLocalPlannedTransactions() {
             try {
                 await syncAllPending();
                 await fetchPlannedTransactions();
+                await fetchPlannedProgress();
             } catch (err) {
                 console.warn('⚠️ Error sincronizando pendientes al reconectar:', err);
             } finally {
@@ -92,7 +125,7 @@ export function useLocalPlannedTransactions() {
         };
 
         synchronizePending();
-    }, [isInternetReachable, user?.id, fetchPlannedTransactions]);
+    }, [isInternetReachable, user?.id, fetchPlannedTransactions, fetchPlannedProgress]);
 
     /* =====================================================
        CREATE
@@ -116,17 +149,17 @@ export function useLocalPlannedTransactions() {
                 const id = await createPlannedTransactionOffline({ ...payload, user_id: user.id });
 
                 await fetchPlannedTransactions();
+                await fetchPlannedProgress();
 
-                // Sincronizar si hay internet
+                // Sincronizar si hay internet, sin bloquear la UI: una planificación
+                // sin término puede generar cientos de scheduled_transactions y
+                // sincronizarlas una por una puede tardar minutos, así que se hace
+                // en segundo plano y no se espera su resultado.
                 if (isInternetReachable) {
-                    try {
-                        await syncPlannedTransactions();
-                        await syncScheduledTransactions();
-                        console.log('✅ Sincronización automática completada');
-                    } catch (syncErr) {
-                        console.warn('⚠️ Error en sincronización automática:', syncErr);
-                        // No fallar la creación si falla la sync
-                    }
+                    syncPlannedTransactions()
+                        .then(() => syncScheduledTransactions())
+                        .then(() => console.log('✅ Sincronización automática completada'))
+                        .catch((syncErr) => console.warn('⚠️ Error en sincronización automática:', syncErr));
                 }
 
                 return {
@@ -182,15 +215,22 @@ export function useLocalPlannedTransactions() {
                     }
                 );
 
-                await fetchPlannedTransactions();
+                // La edición puede cambiar fecha de inicio, repetición, intervalo o
+                // fin: se recalculan las transacciones programadas pendientes para
+                // que su fecha refleje el nuevo calendario. Las ya pagadas o
+                // canceladas quedan intactas (ver resyncScheduledTransactions).
+                const existingScheduled = await ScheduledTransactionsRepository.getByPlannedId(id);
+                await resyncScheduledTransactions(id, { ...payload, user_id: user.id }, existingScheduled);
 
+                await fetchPlannedTransactions();
+                await fetchPlannedProgress();
+
+                // Sin bloquear la UI: si hay cientos de scheduled_transactions
+                // pendientes de sincronizar, esperar aquí congelaría la pantalla.
                 if (isInternetReachable) {
-                    try {
-                        await syncAllPending();
-                        console.log('✅ Sincronización automática completada tras actualizar planned transaction');
-                    } catch (syncErr) {
-                        console.warn('⚠️ Error en sincronización automática tras actualizar planned transaction:', syncErr);
-                    }
+                    syncAllPending()
+                        .then(() => console.log('✅ Sincronización automática completada tras actualizar planned transaction'))
+                        .catch((syncErr) => console.warn('⚠️ Error en sincronización automática tras actualizar planned transaction:', syncErr));
                 }
 
                 return {
@@ -228,14 +268,15 @@ export function useLocalPlannedTransactions() {
                 await PlannedTransactionsRepository.softDelete(id);
                 await ScheduledTransactionsRepository.softDeleteByPlannedId(id);
                 await fetchPlannedTransactions();
+                await fetchPlannedProgress();
 
+                // Sin bloquear la UI: eliminar una planificación marca como
+                // pendientes todas sus scheduled_transactions (pueden ser cientos),
+                // y sincronizarlas antes de devolver el control congelaría la pantalla.
                 if (isInternetReachable) {
-                    try {
-                        await syncAllPending();
-                        console.log('✅ Sincronización automática completada tras eliminar planned transaction');
-                    } catch (syncErr) {
-                        console.warn('⚠️ Error en sincronización automática tras eliminar planned transaction:', syncErr);
-                    }
+                    syncAllPending()
+                        .then(() => console.log('✅ Sincronización automática completada tras eliminar planned transaction'))
+                        .catch((syncErr) => console.warn('⚠️ Error en sincronización automática tras eliminar planned transaction:', syncErr));
                 }
 
                 return {
@@ -313,6 +354,7 @@ export function useLocalPlannedTransactions() {
     return {
 
         plannedTransactions,
+        plannedProgress,
         plannedTransactionTypes,
         transactionTypes,
 
@@ -320,7 +362,9 @@ export function useLocalPlannedTransactions() {
         error,
 
         fetchPlannedTransactions,
+        fetchPlannedProgress,
         reload: fetchPlannedTransactions,
+        reloadProgress: fetchPlannedProgress,
 
         createPlannedTransaction,
         updatePlannedTransaction,

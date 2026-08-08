@@ -28,16 +28,18 @@ import {
 } from 'lucide-react-native';
 
 import { useAuth } from '@/src/context/AuthContext';
-import { useAccounts } from '@/src/hooks/useAccounts';
-import { useCategories } from '@/src/hooks/useCategories';
-import { usePlanning } from '@/src/hooks/usePlanning';
 
 import { useLocalBenefited } from '@/src/hooks/local/useLocalBenefited';
+import { useLocalAccounts } from '@/src/hooks/local/useLocalAccounts';
+import { useLocalCategories } from '@/src/hooks/local/useLocalCategories';
+import { useLocalSubcategories } from '@/src/hooks/local/useLocalSubcategories';
+import { useLocalPlannedTransactions } from '@/src/hooks/local/useLocalPlannedTransactions';
 import { BenefitedRepository } from '@/src/repositories/BenefitedRepository';
 
 import { Card } from '@/components/ui/Card';
 import { BottomSheet } from '@/components/ui/BottomSheet';
 import { Input } from '@/components/ui/Input';
+import { DateField } from '@/components/ui/DateField';
 import { Button } from '@/components/ui/Button';
 import { Select } from '@/components/ui/Select';
 import { EmptyState } from '@/components/ui/EmptyState';
@@ -110,9 +112,14 @@ const AVATAR_SIZE = 56;
 export default function BenefitedScreen() {
 
   const { user } = useAuth();
-  const { accounts, loading: accountsLoading } = useAccounts();
-  const { categories } = useCategories();
-  const { createPlanned } = usePlanning();
+  const { accounts, loading: accountsLoading } = useLocalAccounts();
+  const { categories } = useLocalCategories();
+  const { subcategories } = useLocalSubcategories();
+  const {
+    transactionTypes,
+    plannedTransactionTypes,
+    createPlannedTransaction,
+  } = useLocalPlannedTransactions();
   const { benefited, loading, reload } = useLocalBenefited();
 
   const [showForm, setShowForm] = useState(false);
@@ -321,18 +328,17 @@ export default function BenefitedScreen() {
 
   const openBirthdayPlan = (item: any) => {
 
-    const firtsPayment = nextBirthdayDate(item.birthday);
+    const firstPayment = nextBirthdayDate(item.birthday);
 
     setBdayInitialValues({
-      description: `Cumple de ${item.name}`,
+      title: `Cumple de ${item.name}`,
       benefitedId: String(item.id),
       categoryId: VIDA_CATEGORY_ID,
       subcategoryId: REGALO_SUBCATEGORY_ID,
-      firtsPayment,
-      repeat: true,
+      firstPayment,
+      is_recurrent: true,
       every: '1',
       interval: 'año',
-      planTypeId: '1',
     });
 
     setShowBdayPlan(true);
@@ -556,10 +562,14 @@ export default function BenefitedScreen() {
 
         <NewPlanForm
           accounts={accounts}
+          transactionTypes={transactionTypes}
+          plannedTransactionTypes={plannedTransactionTypes}
+          subcategories={subcategories}
+          benefited={benefited}
           categories={categories}
           initialValues={bdayInitialValues}
           accountsLoading={accountsLoading}
-          onSubmit={createPlanned}
+          onSubmit={createPlannedTransaction}
           onClose={() => setShowBdayPlan(false)}
         />
 
@@ -627,11 +637,11 @@ export default function BenefitedScreen() {
           onChange={(value) => setType(value)}
         />
 
-        <Input
+        <DateField
           label="Cumpleaños"
           value={birthday}
-          onChangeText={setBirthday}
-          placeholder="YYYY-MM-DD"
+          onChange={setBirthday}
+          maxDate={new Date().toISOString().split('T')[0]}
         />
 
         <Button

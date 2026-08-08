@@ -59,6 +59,80 @@ export class ScheduledTransactionsRepository {
         return id;
     }
 
+    // Inserta muchas filas en pocas sentencias SQL en vez de una por fila.
+    // Evita congelar la UI cuando una planificación sin término genera
+    // cientos de scheduled_transactions (ej: MAX_INFINITE_OCCURRENCES = 750).
+    static async createMany(items: {
+        id?: string;
+        planned_id: string;
+        repetition?: number;
+        scheduled_date?: string;
+        title?: string;
+        notes?: string;
+        executed?: boolean;
+        execution_date?: string;
+        status?: string;
+    }[]) {
+
+        if (items.length === 0) return [];
+
+        const CHUNK_SIZE = 50; // 13 params/fila * 50 = 650, bajo el límite de variables de SQLite
+        const now = new Date().toISOString();
+        const ids: string[] = [];
+
+        for (let i = 0; i < items.length; i += CHUNK_SIZE) {
+            const chunk = items.slice(i, i + CHUNK_SIZE);
+            const params: any[] = [];
+
+            const placeholders = chunk.map((data) => {
+                const id = data.id ?? Crypto.randomUUID();
+                ids.push(id);
+
+                params.push(
+                    id,
+                    data.planned_id,
+                    data.repetition || null,
+                    data.scheduled_date || null,
+                    data.title || null,
+                    data.notes || null,
+                    data.executed ? 1 : 0,
+                    data.execution_date || null,
+                    data.status || 'pending',
+                    'pending',
+                    'create',
+                    now,
+                    now
+                );
+
+                return '(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)';
+            });
+
+            await db.runAsync(
+                `
+        INSERT INTO scheduled_transactions (
+          id,
+          planned_id,
+          repetition,
+          scheduled_date,
+          title,
+          notes,
+          executed,
+          execution_date,
+          status,
+          sync_status,
+          sync_action,
+          created_at,
+          updated_at
+        )
+        VALUES ${placeholders.join(', ')}
+        `,
+                params
+            );
+        }
+
+        return ids;
+    }
+
     static async getAll(userId?: string) {
         const conditions = ['st.deleted_at IS NULL'];
         const params: any[] = [];
@@ -113,6 +187,20 @@ WHERE ${conditions.join(' AND ')}
 ORDER BY st.created_at DESC
         `,
             params
+        );
+
+        return rows;
+    }
+
+    static async getByPlannedId(plannedId: string) {
+        const rows = await db.getAllAsync(
+            `
+      SELECT *
+      FROM scheduled_transactions
+      WHERE planned_id = ?
+        AND deleted_at IS NULL
+      `,
+            [plannedId]
         );
 
         return rows;

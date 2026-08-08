@@ -4,7 +4,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import {
   User, Coins, Tag, Users, Building2,
-  ChevronRight, LogOut, Wallet,
+  ChevronRight, LogOut, Wallet, PiggyBank,
 } from 'lucide-react-native';
 import { useAuth } from '../../../src/context/AuthContext';
 import { colors, spacing, typography, radius } from '../../../src/constants/theme';
@@ -22,6 +22,7 @@ const MENU_ITEMS = [
     items: [
       { icon: Coins, label: 'Monedas', route: '/(tabs)/settings/currencies', color: colors.warning },
       { icon: Tag, label: 'Categorías y subcategorías', route: '/(tabs)/settings/categories', color: colors.success },
+      { icon: PiggyBank, label: 'Presupuestos', route: '/(tabs)/settings/budgets', color: colors.success },
     ],
   },
   {

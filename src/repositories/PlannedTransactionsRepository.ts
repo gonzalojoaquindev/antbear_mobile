@@ -177,6 +177,55 @@ ORDER BY pt.created_at DESC
 
     /* ------------------------- */
 
+    // Trae las planificaciones con progreso (cuotas pagadas/total, monto pagado/total)
+    // excluyendo las periódicas sin término (is_recurrent=1 y ends=NULL), que generan
+    // hasta 750 scheduled_transactions y no tienen un "total" real con el que medir avance.
+    static async getActiveWithProgress(userId?: string) {
+
+        const conditions = [
+            'pt.deleted_at IS NULL',
+            '(pt.is_recurrent = 0 OR pt.ends IS NOT NULL)',
+        ];
+        const params: any[] = [];
+
+        if (userId) {
+            conditions.push('pt.user_id = ?');
+            params.push(userId);
+        }
+
+        const rows = await db.getAllAsync(
+            `
+      SELECT
+        pt.*,
+
+        c.name  AS category_name,
+        c.icon  AS category_icon,
+        c.color AS category_color,
+
+        stp.name AS type_planned_name,
+        stp.code AS type_planned_code,
+
+        COUNT(st.id)                                                  AS total_installments,
+        SUM(CASE WHEN st.status = 'paid' THEN 1 ELSE 0 END)            AS paid_installments,
+        MIN(CASE WHEN st.status = 'pending' THEN st.scheduled_date END) AS next_due_date
+
+      FROM planned_transactions pt
+      LEFT JOIN categories c ON pt.category_id = c.id
+      LEFT JOIN system_types stp ON pt.type_planned_transaction_id = stp.id
+      LEFT JOIN scheduled_transactions st ON st.planned_id = pt.id AND st.deleted_at IS NULL
+
+      WHERE ${conditions.join(' AND ')}
+      GROUP BY pt.id
+      ORDER BY (next_due_date IS NULL) ASC, next_due_date ASC, pt.created_at DESC
+      `,
+            params
+        );
+
+        return rows;
+    }
+
+    /* ------------------------- */
+
     static async getPendingSync() {
 
         const rows = await db.getAllAsync(

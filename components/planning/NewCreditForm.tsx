@@ -5,24 +5,32 @@ import {
 } from 'react-native';
 import { CreditCard, Search, X, Check, ChevronDown, ChevronRight } from 'lucide-react-native';
 
-import { useSubcategories } from '../../src/hooks/useSubcategories';
-import { useBenefited } from '../../src/hooks/useBenefited';
-
 import { Input } from '../ui/Input';
+import { AmountInput } from '../ui/AmountInput';
+import { DateField } from '../ui/DateField';
 import { Button } from '../ui/Button';
 import { Select } from '../ui/Select';
 import { BrandIcon, hasBrandIcon } from '../ui/BrandIcon';
 import { colors, spacing, typography, radius } from '../../src/constants/theme';
+
+// Tipo fijo: el crédito siempre corresponde a "Gasto con crédito" (GCC)
+const CREDIT_TYPE_TRANSACTION_ID = 'a19f0f26-f128-45a2-b2ed-d13c0b49c69d';
+const CREDIT_TYPE_PLANNED_TRANSACTION_ID = '7813db82-a44e-4257-8d8b-022ea9c518b8';
+const CREDIT_ACCOUNT_TYPE_ID = "a36c44fb-cc44-46fa-b020-c2ab19196d20";
+
+function isCreditAccount(a: any) {
+    return a.type_id === CREDIT_ACCOUNT_TYPE_ID;
+}
 
 function getAccountTypeCode(a: any) {
     const code = String(a.type_code ?? a.type_name ?? a.code ?? a.type ?? '').toLowerCase().trim();
     return code;
 }
 
-function isCreditAccount(a: any) {
+/* function isCreditAccount(a: any) {
     const code = getAccountTypeCode(a);
     return code.includes('credito');
-}
+} */
 
 const CURRENCIES = [
     { value: 'CLP', label: '🇨🇱 Peso chileno (CLP)' },
@@ -107,6 +115,8 @@ function CategoryPicker({
             c.name.toLowerCase().includes(query.toLowerCase()) ||
             subcategories
                 .filter((s: any) => String(s.category_id) === String(c.id))
+                .some((s: any) => s.name.toLowerCase().includes(query.toLowerCase()))
+        )
         : categories;
 
     const subsFor = (catId: string) =>
@@ -545,6 +555,8 @@ function FieldTrigger({
 
 interface Props {
     accounts: any[];
+    transactionTypes: any[];
+    plannedTransactionTypes: any[];
     subcategories: any[];
     benefited: any[];
     categories: any[];
@@ -563,13 +575,8 @@ export function NewCreditForm({
     onClose
 }: Props) {
 
-
-    /*  const { subcategories } = useSubcategories();
-     const { benefited, loading: benefitedLoading } = useBenefited(); */
-
     /* CREDIT ACCOUNTS */
-    const creditAccounts =
-        accounts.filter(isCreditAccount);
+    const creditAccounts = accounts.filter(isCreditAccount);
 
     const firstCreditId =
         creditAccounts[0]?.id ?? '';
@@ -577,7 +584,7 @@ export function NewCreditForm({
     /* STATES */
     const [amount, setAmount] = useState('');
     const [installments, setInstallments] = useState('');
-    const [description, setDescription] = useState('');
+    const [title, setTitle] = useState('');
     const [accountId, setAccountId] = useState(firstCreditId);
 
     const [categoryId, setCategoryId] = useState('');
@@ -606,7 +613,7 @@ export function NewCreditForm({
 
         if (benefited.length > 0 && !benefitedId) {
             const self = benefited.find(
-                (b: any) => b.type === 'yo'
+                (b: any) => b.type === 'self'
             );
             if (self) {
                 setBenefitedId(String(self.id));
@@ -712,24 +719,35 @@ export function NewCreditForm({
         setLoading(true);
 
         const payload = {
-            type_transaction_id: 5,
+            // transaction fields — el crédito siempre es GCC (Gasto con crédito)
+            type_transaction_id: CREDIT_TYPE_TRANSACTION_ID,
             type: 'GCC',
-            type_planned_transaction_id: 4,
-            description: description.trim() || notes.trim() || '—',
-            comments: notes.trim() || null,
+            type_planned_transaction_id: CREDIT_TYPE_PLANNED_TRANSACTION_ID,
+            title: title.trim() || null,
+            notes: notes.trim() || null,
             currency,
-            category_id: subcategoryId || null,
+            category_id: categoryId || null,
+            subcategory_id: subcategoryId || null,
             benefited_id: benefitedId || null,
             origin_account_id: accountId || null,
             destination_account_id: null,
+            account_id: accountId || null,
+
+            // amounts
             amount: amountVal,
-            firts_payment: firstPayment,
+
+            // planning dates
+            first_payment: firstPayment,
             deadline: null,
-            repeat: true,
+
+            // recurrence — el crédito siempre se paga en cuotas mensuales
+            is_recurrent: true,
             every: 1,
             interval: 'mes',
             ends: installmentsVal,
-            total_amount: amountVal,
+            total_amount: installmentAmt,
+
+            // other
             pac: false,
             is_active: true,
         };
@@ -779,12 +797,11 @@ export function NewCreditForm({
             </View>
 
             {/* AMOUNT */}
-            <Input
+            <AmountInput
                 label="Monto cuota"
                 value={amount}
                 onChangeText={setAmount}
                 placeholder="0"
-                keyboardType="decimal-pad"
                 error={errors.amount}
                 inputStyle={{
                     fontSize: 28,
@@ -811,22 +828,6 @@ export function NewCreditForm({
             {/* PREVIEW */}
             {installmentAmt && installmentAmt > 0 ? (
                 <View style={styles.previewBox}>
-
-                    <View style={styles.previewRow}>
-                        {/*  <Text style={styles.previewLabel}>
-
-                        </Text> */}
-
-                        {/* <Text style={styles.previewValue}>
-                            $
-                            {installmentAmt.toLocaleString(
-                                'es-CL',
-                                {
-                                    maximumFractionDigits: 0
-                                }
-                            )}
-                        </Text> */}
-                    </View>
 
                     <View style={styles.previewRow}>
                         <Text style={styles.previewLabel}>
@@ -859,9 +860,9 @@ export function NewCreditForm({
 
             {/* DESCRIPTION */}
             <Input
-                label="Descripción"
-                value={description}
-                onChangeText={setDescription}
+                label="Titulo"
+                value={title}
+                onChangeText={setTitle}
                 placeholder="Ej: Compra notebook"
                 autoCapitalize="sentences"
             />
@@ -888,12 +889,10 @@ export function NewCreditForm({
             )}
 
             {/* DATE */}
-            <Input
+            <DateField
                 label="Fecha primer pago"
                 value={firstPayment}
-                onChangeText={setFirstPayment}
-                placeholder="YYYY-MM-DD"
-                keyboardType="numeric"
+                onChange={setFirstPayment}
                 error={errors.firstPayment}
             />
 
@@ -940,11 +939,7 @@ export function NewCreditForm({
             <Button
                 title="Registrar crédito"
                 onPress={handleSubmit}
-                loading={
-                    loading ||
-                    accountsLoading ||
-                    benefitedLoading
-                }
+                loading={loading || accountsLoading}
                 disabled={
                     !accountsLoading &&
                     creditAccounts.length === 0

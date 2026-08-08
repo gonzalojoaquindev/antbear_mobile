@@ -15,6 +15,7 @@ import {
     Calendar,
     Repeat,
     CreditCard,
+    Landmark,
     ChevronRight,
     ChevronLeft,
 } from 'lucide-react-native';
@@ -30,6 +31,8 @@ import { useLocalCategories } from '@/src/hooks/local/useLocalCategories';
 import { useLocalAccounts } from '@/src/hooks/local/useLocalAccounts';
 import { useLocalBenefited } from '@/src/hooks/local/useLocalBenefited';
 import { useLocalSubcategories } from '@/src/hooks/local/useLocalSubcategories';
+import { useAccountingPeriodSettings } from '@/src/hooks/local/useAccountingPeriodSettings';
+import { getAccountingPeriod, isDateInPeriod } from '@/src/utils/accountingPeriod';
 
 import { Card } from '../../components/ui/Card';
 import { BottomSheet } from '../../components/ui/BottomSheet';
@@ -45,6 +48,7 @@ import {
 import { MarkPaidModal } from '../../components/planning/MarkPaidModal';
 import { PlannedDetailSheet } from '../../components/planning/PlannedDetailSheet';
 import { NewCreditForm } from '../../components/planning/NewCreditForm';
+import { NewBankLoanForm } from '../../components/planning/NewBankLoanForm';
 
 import {
     colors,
@@ -134,30 +138,106 @@ function resolveSign(
     return '-';
 }
 
-// Helper: arma una fecha "primer día del mes" sin problemas de timezone
-function startOfMonth(date: Date): Date {
-    return new Date(date.getFullYear(), date.getMonth(), 1);
+// Detecta planificaciones/programaciones de tipo "Gasto con crédito" (GCC).
+// Las filas de "Planificadas" ya traen el código unido (type_transaction_code);
+// las de "Programadas" solo traen el id, así que se resuelve contra transactionTypes.
+function isCreditItem(item: any, transactionTypes: any[]): boolean {
+    const code = item.type_transaction_code
+        ?? transactionTypes.find((t: any) => t.id === item.type_transaction_id)?.code;
+    return code === 'GCC';
 }
 
-function addMonths(date: Date, amount: number): Date {
-    return new Date(date.getFullYear(), date.getMonth() + amount, 1);
+type PlanCategory = 'periodica' | 'recurrente' | 'tarjeta' | 'bancario';
+
+// Clasifica una planificación para el filtro de la pestaña "Planificadas".
+// Tarjeta de crédito y crédito bancario se resuelven primero porque también
+// tienen is_recurrent+ends definidos, pero conceptualmente son su propia
+// categoría, no una "Recurrente" genérica. Las "Futura" (sin repetición) se
+// agrupan con "Recurrente": ambas tienen una fecha de término definida, a
+// diferencia de las "Periódica" que no terminan nunca.
+function getPlanCategory(item: any, transactionTypes: any[]): PlanCategory {
+    if (isCreditItem(item, transactionTypes)) return 'tarjeta';
+    if (item.type_planned_code === 'CBA') return 'bancario';
+    if (!item.is_recurrent) return 'recurrente';
+    return item.ends == null ? 'periodica' : 'recurrente';
 }
 
-function isSameMonth(dateStr: string, ref: Date): boolean {
-    if (!dateStr) return false;
-    const d = new Date(dateStr);
-    return (
-        d.getFullYear() === ref.getFullYear() &&
-        d.getMonth() === ref.getMonth()
+const MONTH_NAMES = [
+    'enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio',
+    'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre',
+];
+
+const WEEKDAY_NAMES = [
+    'domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado',
+];
+
+// Descripción en lenguaje natural de cada cuánto se repite una planificación
+// periódica (sin fin), ej. "El 25 de cada mes" o "Cada 1 de enero". Solo
+// aplica a periódicas: is_recurrent=true y sin `ends` definido.
+function getPeriodicFrequencyLabel(item: any): string | null {
+    if (!item.is_recurrent || item.ends != null) return null;
+    if (!item.first_payment) return null;
+
+    const date = new Date(item.first_payment);
+    if (isNaN(date.getTime())) return null;
+
+    const day = date.getDate();
+    const every = Number(item.every) || 1;
+    const interval = String(item.interval ?? '').toLowerCase();
+
+    switch (interval) {
+        case 'mes':
+        case 'meses':
+            return every === 1
+                ? `El ${day} de cada mes`
+                : `El ${day}, cada ${every} meses`;
+
+        case 'año':
+        case 'años':
+            const month = MONTH_NAMES[date.getMonth()];
+            return every === 1
+                ? `Cada ${day} de ${month}`
+                : `Cada ${day} de ${month}, cada ${every} años`;
+
+        case 'semana':
+        case 'semanas':
+            const weekday = WEEKDAY_NAMES[date.getDay()];
+            return every === 1
+                ? `Cada ${weekday}`
+                : `Cada ${every} semanas (${weekday})`;
+
+        case 'dia':
+        case 'día':
+        case 'días':
+        case 'día(s)':
+            return every === 1 ? 'Todos los días' : `Cada ${every} días`;
+
+        default:
+            return `Cada ${every} ${interval}`;
+    }
+}
+
+// Para planificaciones periódicas (sin fin), las scheduled_transactions se
+// generan hasta un tope arbitrario (ver generateScheduledTransactions), por
+// lo que mostrarlas todas en el detalle es lento e inútil (ej. 70 años de
+// cumpleaños futuros). Se recorta a lo pasado/actual + solo la próxima
+// pendiente; el resto no aporta nada y hace más pesado el renderizado.
+function getRelevantScheduledItems(items: any[], planned: any): any[] {
+    const isPeriodic = !!planned?.is_recurrent && planned?.ends == null;
+    if (!isPeriodic) return items;
+
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+
+    const sorted = [...items].sort(
+        (a: any, b: any) =>
+            new Date(a.scheduled_date).getTime() - new Date(b.scheduled_date).getTime()
     );
-}
 
-function formatMonthLabel(date: Date): string {
-    const label = date.toLocaleDateString('es-CL', {
-        month: 'long',
-        year: 'numeric',
-    });
-    return label.charAt(0).toUpperCase() + label.slice(1);
+    const past = sorted.filter((s: any) => new Date(s.scheduled_date) <= today);
+    const future = sorted.filter((s: any) => new Date(s.scheduled_date) > today);
+
+    return future.length > 0 ? [...past, future[0]] : past;
 }
 
 export default function PlanningScreen() {
@@ -165,9 +245,11 @@ export default function PlanningScreen() {
     const [activeTab, setActiveTab] = useState(0);
     const [showNewPlan, setShowNewPlan] = useState(false);
     const [showNewCredit, setShowNewCredit] = useState(false);
+    const [showNewBankLoan, setShowNewBankLoan] = useState(false);
     const [planInitialValues, setPlanInitialValues] = useState<PlanInitialValues | undefined>();
     const [refreshing, setRefreshing] = useState(false);
     const [scheduledFilter, setScheduledFilter] = useState('pending');
+    const [plannedFilter, setPlannedFilter] = useState('all');
 
     // Offset de meses respecto al mes actual (0 = mes actual, 1 = siguiente, -1 = anterior...)
     const [scheduledMonthOffset, setScheduledMonthOffset] = useState(0);
@@ -185,6 +267,7 @@ export default function PlanningScreen() {
         transactionTypes,
         createPlannedTransaction,
         reload: reloadPlannedTransactions,
+        reloadProgress,
         updatePlannedTransaction,
         deletePlannedTransaction,
 
@@ -247,7 +330,17 @@ export default function PlanningScreen() {
 
     const handleUpdatePlanned = async (_id: string, payload: any) => {
         const plannedId = detailItem?.id ?? _id;
-        return await updatePlannedTransaction(plannedId, payload);
+        const result = await updatePlannedTransaction(plannedId, payload);
+
+        if (!result.error) {
+            try {
+                await reloadScheduledTransactions();
+            } catch (err) {
+                console.error('Error actualizando scheduled después de editar planned', err);
+            }
+        }
+
+        return result;
     };
 
     const handleDeletePlanned = async (_id: string) => {
@@ -276,6 +369,7 @@ export default function PlanningScreen() {
 
 
     const { accounts, loading: accountsLoading } = useLocalAccounts();
+    const { startDay } = useAccountingPeriodSettings();
     const { categories } = useLocalCategories();
     const { subcategories } = useLocalSubcategories();
     const { benefited } = useLocalBenefited();
@@ -295,6 +389,7 @@ export default function PlanningScreen() {
 
             await Promise.all([
                 reloadPlannedTransactions(),
+                reloadProgress(),
                 reloadScheduledTransactions(),
             ]);
 
@@ -351,15 +446,23 @@ export default function PlanningScreen() {
     /* NAVEGACIÓN POR MES (pestaña Programadas) */
     /* ------------------------------------ */
 
-    const referenceMonth = useMemo(
-        () => addMonths(startOfMonth(new Date()), scheduledMonthOffset),
-        [scheduledMonthOffset]
+    // El mes contable puede no calzar con el mes calendario (ej. del 25 de
+    // julio al 24 de agosto), según lo configurado en el perfil.
+    const scheduledPeriod = useMemo(
+        () => getAccountingPeriod(new Date(), startDay, scheduledMonthOffset),
+        [startDay, scheduledMonthOffset]
     );
 
-    const monthLabel = useMemo(
-        () => formatMonthLabel(referenceMonth),
-        [referenceMonth]
-    );
+    // Se etiqueta con el mes en que termina el período (ej. ese rango de
+    // 25/jul-24/ago se muestra como "Agosto"), que es como la gente suele
+    // referirse a su ciclo de pago cuando no calza con el mes calendario.
+    const monthLabel = useMemo(() => {
+        const label = scheduledPeriod.end.toLocaleDateString('es-CL', {
+            month: 'long',
+            year: 'numeric',
+        });
+        return label.charAt(0).toUpperCase() + label.slice(1);
+    }, [scheduledPeriod]);
 
     const goToPreviousMonth = () => {
         setScheduledMonthOffset(prev => prev - 1);
@@ -379,7 +482,7 @@ export default function PlanningScreen() {
             // ya que por definición quedaron atrás y conviene verlas todas juntas
             scheduledFilter === 'overdue'
                 ? true
-                : isSameMonth(s.scheduled_date, referenceMonth)
+                : isDateInPeriod(s.scheduled_date, scheduledPeriod)
         )
         .filter(
             (s: any) =>
@@ -395,12 +498,23 @@ export default function PlanningScreen() {
                 new Date(b.scheduled_date).getTime()
         );
 
+    const filteredPlanned = plannedTransactions.filter(
+        (item: any) =>
+            plannedFilter === 'all' ||
+            getPlanCategory(item, transactionTypes) === plannedFilter
+    );
+
     // Antes del return, junto a los otros helpers
     function getInstallmentLabel(
         item: any,
         allScheduled: any[]
     ): string | null {
         if (!item.planned_id) return null;
+
+        // Periódica (sin fin): el total es un tope arbitrario (ver
+        // generateScheduledTransactions), no una cantidad real de cuotas,
+        // así que no tiene sentido mostrar "N/total".
+        if (item.is_recurrent && item.ends == null) return null;
 
         const siblings = allScheduled
             .filter((s: any) => s.planned_id === item.planned_id)
@@ -450,6 +564,13 @@ export default function PlanningScreen() {
                         onPress={() => setShowNewCredit(true)}
                     >
                         <CreditCard size={20} color="#fff" />
+                    </TouchableOpacity>
+
+                    <TouchableOpacity
+                        style={styles.addBtn}
+                        onPress={() => setShowNewBankLoan(true)}
+                    >
+                        <Landmark size={20} color="#fff" />
                     </TouchableOpacity>
 
                 </View>
@@ -511,6 +632,42 @@ export default function PlanningScreen() {
 
                     <View style={styles.listContainer}>
 
+                        <View style={styles.scheduledFilters}>
+                            {[
+                                { value: 'all', label: 'Todas' },
+                                { value: 'periodica', label: 'Periódicas' },
+                                { value: 'recurrente', label: 'Recurrentes' },
+                                { value: 'tarjeta', label: 'Tarjeta de crédito' },
+                                { value: 'bancario', label: 'Créditos bancarios' },
+                            ].map(opt => (
+
+                                <TouchableOpacity
+                                    key={opt.value}
+                                    style={[
+                                        styles.sFChip,
+                                        plannedFilter === opt.value &&
+                                        styles.sFChipActive
+                                    ]}
+                                    onPress={() =>
+                                        setPlannedFilter(opt.value)
+                                    }
+                                >
+
+                                    <Text
+                                        style={[
+                                            styles.sFChipText,
+                                            plannedFilter === opt.value &&
+                                            styles.sFChipTextActive
+                                        ]}
+                                    >
+                                        {opt.label}
+                                    </Text>
+
+                                </TouchableOpacity>
+                            ))}
+
+                        </View>
+
                         {plannedTransactions.length === 0 ? (
 
                             <EmptyState
@@ -524,14 +681,31 @@ export default function PlanningScreen() {
                                 subtitle="Planifica ingresos y gastos futuros"
                             />
 
+                        ) : filteredPlanned.length === 0 ? (
+
+                            <EmptyState
+                                icon={
+                                    <Calendar
+                                        size={48}
+                                        color={colors.textMuted}
+                                    />
+                                }
+                                title="Sin resultados"
+                                subtitle="No hay planificaciones de este tipo"
+                            />
+
                         ) : (
 
-                            plannedTransactions.map((item: any) => {
+                            filteredPlanned.map((item: any) => {
                                 const amount = resolveAmount(item);
                                 const typeColor = resolveTypeColor(item, plannedTransactionTypes);
                                 const sign = resolveSign(item, plannedTransactionTypes);
-                                const repeatLabel =
-                                    item.repeat && item.interval
+                                const isCredit = isCreditItem(item, transactionTypes);
+                                const isPeriodic = !!item.is_recurrent && item.ends == null;
+                                const periodicLabel = isPeriodic ? getPeriodicFrequencyLabel(item) : null;
+                                const repeatLabel = periodicLabel
+                                    ? `🔁 ${periodicLabel}`
+                                    : (item.is_recurrent && item.interval)
                                         ? `Cada ${item.every ?? 1} ${INTERVAL_LABELS[item.interval] ?? item.interval}`
                                         : null;
 
@@ -557,16 +731,33 @@ export default function PlanningScreen() {
                                                     ]}
                                                 />
 
+                                                {(item.subcategory_icon || item.category_icon) ? (
+                                                    <Text style={styles.planCategoryIcon}>
+                                                        {item.subcategory_icon || item.category_icon}
+                                                    </Text>
+                                                ) : null}
+
                                                 <View style={{ flex: 1 }}>
 
-                                                    <Text
-                                                        style={styles.planDesc}
-                                                        numberOfLines={1}
-                                                    >
-                                                        {item.title ||
-                                                            item.notes ||
-                                                            '—'}
-                                                    </Text>
+                                                    <View style={styles.planTitleRow}>
+
+                                                        <Text
+                                                            style={styles.planDesc}
+                                                            numberOfLines={1}
+                                                        >
+                                                            {item.title ||
+                                                                item.notes ||
+                                                                '—'}
+                                                        </Text>
+
+                                                        {isCredit && (
+                                                            <CreditCard
+                                                                size={14}
+                                                                color={colors.warning}
+                                                            />
+                                                        )}
+
+                                                    </View>
 
                                                 </View>
 
@@ -654,10 +845,12 @@ export default function PlanningScreen() {
 
                                                     <View style={styles.planMeta}>
 
-                                                        <Repeat
-                                                            size={12}
-                                                            color={colors.textMuted}
-                                                        />
+                                                        {!periodicLabel && (
+                                                            <Repeat
+                                                                size={12}
+                                                                color={colors.textMuted}
+                                                            />
+                                                        )}
 
                                                         <Text style={styles.planMetaText}>
                                                             {repeatLabel}
@@ -804,6 +997,7 @@ export default function PlanningScreen() {
                                     !item.status ||
                                     item.status === 'pending' ||
                                     item.status === 'overdue';
+                                const isCredit = isCreditItem(item, transactionTypes);
 
                                 return (
 
@@ -818,7 +1012,20 @@ export default function PlanningScreen() {
 
                                             <View style={styles.schHeader}>
                                                 <View style={{ flex: 1 }}>
-                                                    <Text style={styles.schDesc} numberOfLines={1}>{item.title ?? '—'}</Text>
+                                                    <View style={styles.schTitleRow}>
+                                                        {(item.subcategory_icon || item.category_icon) ? (
+                                                            <Text style={styles.schCategoryIcon}>
+                                                                {item.subcategory_icon || item.category_icon}
+                                                            </Text>
+                                                        ) : null}
+                                                        <Text style={styles.schDesc} numberOfLines={1}>{item.title ?? '—'}</Text>
+                                                        {isCredit && (
+                                                            <CreditCard
+                                                                size={13}
+                                                                color={colors.warning}
+                                                            />
+                                                        )}
+                                                    </View>
 
                                                     <Text style={styles.schAmount}>
                                                         {formatCurrency(parseFloat(item.amount ?? 0))}
@@ -909,25 +1116,49 @@ export default function PlanningScreen() {
 
             {/* NEW CREDIT */}
 
-            {/*   <BottomSheet
-        visible={showNewCredit}
-        onClose={() => setShowNewCredit(false)}
-        title="Nueva Transacción de Crédito"
-        snapPoint={0.95}
-      >
+            <BottomSheet
+                visible={showNewCredit}
+                onClose={() => setShowNewCredit(false)}
+                title="Nueva Transacción de Crédito"
+                snapPoint={0.95}
+            >
 
-        <NewCreditForm
-          accounts={accounts}
-          transactionTypes={transactionTypes}
-          plannedTransactionTypes={plannedTransactionTypes}
-          subcategories={subcategories}
-          benefited={benefited}
-          categories={categories}
-          accountsLoading={accountsLoading}
-          onSubmit={handleCreatePlannedTransaction}
-        ></NewCreditForm>
- 
-      </BottomSheet> */}
+                <NewCreditForm
+                    accounts={accounts}
+                    transactionTypes={transactionTypes}
+                    plannedTransactionTypes={plannedTransactionTypes}
+                    subcategories={subcategories}
+                    benefited={benefited}
+                    categories={categories}
+                    accountsLoading={accountsLoading}
+                    onSubmit={handleCreatePlannedTransaction}
+                    onClose={() => setShowNewCredit(false)}
+                ></NewCreditForm>
+
+            </BottomSheet>
+
+            {/* NEW BANK LOAN */}
+
+            <BottomSheet
+                visible={showNewBankLoan}
+                onClose={() => setShowNewBankLoan(false)}
+                title="Nuevo Crédito Bancario"
+                snapPoint={0.95}
+            >
+
+                <NewBankLoanForm
+                    accounts={accounts}
+                    transactionTypes={transactionTypes}
+                    plannedTransactionTypes={plannedTransactionTypes}
+                    subcategories={subcategories}
+                    benefited={benefited}
+                    categories={categories}
+                    accountsLoading={accountsLoading}
+                    onSubmit={handleCreatePlannedTransaction}
+                    onClose={() => setShowNewBankLoan(false)}
+                ></NewBankLoanForm>
+
+            </BottomSheet>
 
             <MarkPaidModal
                 visible={!!markPaidItem}
@@ -943,12 +1174,16 @@ export default function PlanningScreen() {
             <PlannedDetailSheet
                 accounts={accounts}
                 accountsLoading={accountsLoading}
+                plannedTransactionTypes={plannedTransactionTypes}
                 visible={!!detailItem}
                 item={detailItem}
-                scheduledItems={scheduledTransactions.filter(
-                    (s: any) =>
-                        s.planned_id ===
-                        detailItem?.id
+                scheduledItems={getRelevantScheduledItems(
+                    scheduledTransactions.filter(
+                        (s: any) =>
+                            s.planned_id ===
+                            detailItem?.id
+                    ),
+                    detailItem
                 )}
                 onClose={() => setDetailItem(null)}
                 onUpdate={handleUpdatePlanned}
@@ -1056,6 +1291,17 @@ const styles = StyleSheet.create({
         height: 8,
         borderRadius: 4,
         marginTop: 5
+    },
+
+    planCategoryIcon: {
+        fontSize: 16,
+        marginTop: 1
+    },
+
+    planTitleRow: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: spacing.xs
     },
 
     planDesc: {
@@ -1181,10 +1427,21 @@ const styles = StyleSheet.create({
         marginBottom: spacing.sm
     },
 
+    schTitleRow: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: spacing.xs,
+        marginBottom: 2
+    },
+
+    schCategoryIcon: {
+        fontSize: 15
+    },
+
     schDesc: {
         ...typography.h4,
         color: colors.textPrimary,
-        marginBottom: 2
+        flexShrink: 1
     },
 
     schDate: {

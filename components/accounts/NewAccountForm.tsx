@@ -1,9 +1,11 @@
 import React, { useState, useEffect } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, Alert } from 'react-native';
 import { Input } from '../ui/Input';
+import { AmountInput } from '../ui/AmountInput';
 import { Button } from '../ui/Button';
 import { Select } from '../ui/Select';
 import { colors, spacing, radius, typography } from '../../src/constants/theme';
+import { formatCurrency } from '../../src/utils/format';
 
 const ACCOUNT_COLORS = ['#3B82F6', '#10B981', '#F59E0B', '#EF4444', '#8B5CF6', '#06B6D4', '#F97316', '#EC4899'];
 
@@ -147,12 +149,11 @@ export function NewAccountForm({ onSubmit, onClose, initial, accountTypes, insti
         ))}
       </View>
 
-      <Input
+      <AmountInput
         label="Dinero disponible en cuenta"
         value={debit}
         onChangeText={setDebit}
         placeholder="0"
-        keyboardType="decimal-pad"
         error={errors.debit}
       />
 
@@ -161,21 +162,19 @@ export function NewAccountForm({ onSubmit, onClose, initial, accountTypes, insti
           <View style={styles.divider} />
           <Text style={styles.sectionTitle}>Información de crédito</Text>
 
-          <Input
+          <AmountInput
             label="Límite de crédito"
             value={creditLimit}
             onChangeText={setCreditLimit}
             placeholder="0"
-            keyboardType="decimal-pad"
             error={errors.creditLimit}
           />
 
-          <Input
+          <AmountInput
             label="Crédito usado"
             value={creditUsed}
             onChangeText={setCreditUsed}
             placeholder="0"
-            keyboardType="decimal-pad"
             error={errors.creditUsed}
           />
 
@@ -183,7 +182,7 @@ export function NewAccountForm({ onSubmit, onClose, initial, accountTypes, insti
             <View style={styles.infoRow}>
               <Text style={styles.infoLabel}>Crédito restante disponible</Text>
               <Text style={styles.infoValue}>
-                {(parseFloat(creditLimit || '0') - parseFloat(creditUsed || '0')).toFixed(2)}
+                {formatCurrency((parseFloat(creditLimit || '0') || 0) - (parseFloat(creditUsed || '0') || 0))}
               </Text>
             </View>
           )}
