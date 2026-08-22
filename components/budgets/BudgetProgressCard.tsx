@@ -37,10 +37,12 @@ export function BudgetProgressCard({ budget, onPress }: BudgetProgressCardProps)
             <View style={styles.header}>
                 <View style={styles.titleRow}>
                     <View style={[styles.iconCircle, { backgroundColor: `${budget.category_color || colors.primary}20` }]}>
-                        <Text style={styles.iconEmoji}>{budget.category_icon ?? '🎯'}</Text>
+                        <Text style={styles.iconEmoji}>{budget.subcategory_icon ?? budget.category_icon ?? '🎯'}</Text>
                     </View>
                     <Text style={styles.title} numberOfLines={1}>
-                        {budget.category_name || 'Sin categoría'}
+                        {budget.subcategory_name
+                            ? `${budget.category_name ?? ''} › ${budget.subcategory_name}`.trim()
+                            : budget.category_name || 'Sin categoría'}
                     </Text>
                 </View>
                 <Text style={styles.percent}>{budget.percentUsed}%</Text>

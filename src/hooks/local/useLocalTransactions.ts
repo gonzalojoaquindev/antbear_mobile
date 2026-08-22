@@ -24,6 +24,41 @@ type Filters = {
     limit?: number;
 };
 
+// Aplica (direction=1) o revierte (direction=-1) el efecto de una transacción
+// sobre el saldo real (debit) de las cuentas involucradas. Usada tanto al
+// crear una transacción como al editar/revertir una cuota ya pagada, para
+// que el cálculo de saldo nunca pueda desincronizarse entre esos flujos.
+async function applyBalanceEffect(
+    payload: { type_id: string; amount: number; origin_account_id?: string | null; destination_account_id?: string | null },
+    direction: 1 | -1
+) {
+    const amount = (Number(payload.amount) || 0) * direction;
+
+    const typeRow = await db.getFirstAsync<{ code: string }>(
+        'SELECT code FROM system_types WHERE id = ?',
+        [payload.type_id]
+    );
+    const typeCode = typeRow?.code;
+
+    if (typeCode === EXPENSE_CODE) {
+        if (payload.origin_account_id) {
+            await PersonalAccountsRepository.adjustDebit(payload.origin_account_id, -amount);
+        }
+    } else if (typeCode === INCOME_CODE) {
+        const incomeAccountId = payload.origin_account_id || payload.destination_account_id;
+        if (incomeAccountId) {
+            await PersonalAccountsRepository.adjustDebit(incomeAccountId, amount);
+        }
+    } else if (typeCode === TRANSFER_CODE) {
+        if (payload.origin_account_id) {
+            await PersonalAccountsRepository.adjustDebit(payload.origin_account_id, -amount);
+        }
+        if (payload.destination_account_id) {
+            await PersonalAccountsRepository.adjustDebit(payload.destination_account_id, amount);
+        }
+    }
+}
+
 export function useLocalTransactions(
     filters: Filters = {}
 ) {
@@ -232,29 +267,7 @@ export function useLocalTransactions(
                 // destination_account_id, mientras que MarkPaidModal (al marcar una
                 // cuota planificada como pagada) siempre usa origin_account_id sin
                 // importar el tipo. Por eso se toma el que esté presente.
-                const typeRow = await db.getFirstAsync<{ code: string }>(
-                    'SELECT code FROM system_types WHERE id = ?',
-                    [payload.type_id]
-                );
-                const typeCode = typeRow?.code;
-
-                if (typeCode === EXPENSE_CODE) {
-                    if (payload.origin_account_id) {
-                        await PersonalAccountsRepository.adjustDebit(payload.origin_account_id, -amount);
-                    }
-                } else if (typeCode === INCOME_CODE) {
-                    const incomeAccountId = payload.origin_account_id || payload.destination_account_id;
-                    if (incomeAccountId) {
-                        await PersonalAccountsRepository.adjustDebit(incomeAccountId, amount);
-                    }
-                } else if (typeCode === TRANSFER_CODE) {
-                    if (payload.origin_account_id) {
-                        await PersonalAccountsRepository.adjustDebit(payload.origin_account_id, -amount);
-                    }
-                    if (payload.destination_account_id) {
-                        await PersonalAccountsRepository.adjustDebit(payload.destination_account_id, amount);
-                    }
-                }
+                await applyBalanceEffect(payload, 1);
 
                 await db.execAsync('COMMIT');
             } catch (err) {
@@ -432,6 +445,165 @@ export function useLocalTransactions(
 
     };
 
+    /* =====================================================
+       CUOTAS PAGADAS: EDITAR / REVERTIR
+    ===================================================== */
+
+    const getTransactionByScheduledId = async (scheduledId: string) => {
+        return await db.getFirstAsync<any>(
+            'SELECT * FROM transactions WHERE scheduled_id = ? AND deleted_at IS NULL',
+            [scheduledId]
+        );
+    };
+
+    const revertPaidTransaction = async (scheduledId: string) => {
+        try {
+            const existing = await getTransactionByScheduledId(scheduledId);
+
+            if (!existing) {
+                return {
+                    data: null,
+                    error: { message: 'No se encontró la transacción registrada para esta cuota' }
+                };
+            }
+
+            await db.execAsync('BEGIN');
+            try {
+                await applyBalanceEffect(existing, -1);
+
+                await db.runAsync(
+                    `
+        UPDATE transactions
+        SET
+          deleted_at = ?,
+          sync_status = ?,
+          sync_action = ?,
+          updated_at = ?
+        WHERE id = ?
+        `,
+                    [
+                        new Date().toISOString(),
+                        'pending',
+                        'delete',
+                        new Date().toISOString(),
+                        existing.id
+                    ]
+                );
+
+                await db.execAsync('COMMIT');
+            } catch (err) {
+                await db.execAsync('ROLLBACK');
+                throw err;
+            }
+
+            await fetchTransactions();
+
+            if (isInternetReachable) {
+                try {
+                    await syncAllPending();
+                    console.log('✅ Sincronización automática completada tras revertir transacción');
+                } catch (syncErr) {
+                    console.warn('⚠️ Error en sincronización automática tras revertir transacción:', syncErr);
+                }
+            }
+
+            return { data: true, error: null };
+
+        } catch (err) {
+            console.error('❌ Error revirtiendo transacción', err);
+            return {
+                data: null,
+                error: { message: 'Error revirtiendo transacción' }
+            };
+        }
+    };
+
+    const updatePaidScheduledTransaction = async (
+        scheduledId: string,
+        payload: any
+    ) => {
+        try {
+            const existing = await getTransactionByScheduledId(scheduledId);
+
+            if (!existing) {
+                return {
+                    data: null,
+                    error: { message: 'No se encontró la transacción registrada para esta cuota' }
+                };
+            }
+
+            const amount = Number(payload.amount) || 0;
+
+            await db.execAsync('BEGIN');
+            try {
+                await applyBalanceEffect(existing, -1);
+                await applyBalanceEffect({ ...payload, amount }, 1);
+
+                await db.runAsync(
+                    `
+        UPDATE transactions
+        SET
+          type_id = ?,
+          origin_account_id = ?,
+          destination_account_id = ?,
+          category_id = ?,
+          subcategory_id = ?,
+          benefited_id = ?,
+          amount = ?,
+          title = ?,
+          notes = ?,
+          execution_date = ?,
+          sync_status = ?,
+          sync_action = ?,
+          updated_at = ?
+        WHERE id = ?
+        `,
+                    [
+                        payload.type_id,
+                        payload.origin_account_id || null,
+                        payload.destination_account_id || null,
+                        payload.category_id || null,
+                        payload.subcategory_id || null,
+                        payload.benefited_id || null,
+                        amount,
+                        payload.title || null,
+                        payload.notes || null,
+                        payload.execution_date || new Date().toISOString(),
+                        'pending',
+                        'update',
+                        new Date().toISOString(),
+                        existing.id
+                    ]
+                );
+
+                await db.execAsync('COMMIT');
+            } catch (err) {
+                await db.execAsync('ROLLBACK');
+                throw err;
+            }
+
+            await fetchTransactions();
+
+            if (isInternetReachable) {
+                try {
+                    await syncAllPending();
+                    console.log('✅ Sincronización automática completada tras editar transacción de cuota pagada');
+                } catch (syncErr) {
+                    console.warn('⚠️ Error en sincronización automática tras editar transacción de cuota pagada:', syncErr);
+                }
+            }
+
+            return { data: true, error: null };
+
+        } catch (err) {
+            console.error('❌ Error editando transacción de cuota pagada', err);
+            return {
+                data: null,
+                error: { message: 'Error editando cuota pagada' }
+            };
+        }
+    };
+
     const fetchTransactionTypes = useCallback(
         async () => {
             try {
@@ -469,5 +641,9 @@ export function useLocalTransactions(
         createTransaction,
         updateTransaction,
         deleteTransaction,
+
+        getTransactionByScheduledId,
+        revertPaidTransaction,
+        updatePaidScheduledTransaction,
     };
 }

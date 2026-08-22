@@ -93,7 +93,7 @@ export default function DashboardScreen() {
       <ScrollView style={styles.scroll} showsVerticalScrollIndicator={false} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.primary} />}>
         <View style={styles.header}>
           <View>
-            <Text style={styles.greeting}>Hola, {userName}</Text>
+            <Text style={styles.greeting}>Hola xd, {userName}</Text>
             <Text style={styles.subtitle}>Resumen financiero</Text>
           </View>
           <TouchableOpacity style={styles.bellBtn}><Bell size={20} color={colors.textSecondary} /></TouchableOpacity>

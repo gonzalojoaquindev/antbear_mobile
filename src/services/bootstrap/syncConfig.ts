@@ -94,6 +94,7 @@ export const SYNC_ENTITIES = {
             'total_amount',
             'pac',
             'execution_date',
+            'already_paid_installments',
         ],
 
     },
@@ -140,6 +141,8 @@ export const SYNC_ENTITIES = {
             'id',
             'user_id',
             'category_id',
+            'subcategory_id',
+            'origin_account_id',
             'period_year',
             'period_month',
             'amount',
@@ -147,6 +150,41 @@ export const SYNC_ENTITIES = {
         ],
     },
 
+    shared_budgets: {
+        endpoint: 'shared-budgets',
+        table: 'shared_budgets',
+        columns: [
+            'id',
+            'owner_id',
+            'name',
+            'category_id',
+            'subcategory_id',
+            'origin_account_id',
+            'period_year',
+            'period_month',
+            'target_amount',
+            'currency',
+            'notes',
+        ],
+    },
+
+    // Trae también las filas de los demás miembros de cada presupuesto
+    // compartido al que pertenezco (ver GET /shared-budget-members/changes
+    // en el backend) — no solo las mías, a propósito.
+    shared_budget_members: {
+        endpoint: 'shared-budget-members',
+        table: 'shared_budget_members',
+        columns: [
+            'id',
+            'shared_budget_id',
+            'user_id',
+            'user_name',
+            'user_email',
+            'expected_amount',
+            'status',
+            'invited_by',
+        ],
+    },
 
 };
 

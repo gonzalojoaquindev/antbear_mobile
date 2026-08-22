@@ -69,27 +69,40 @@ export function generateScheduledTransactions(planned: any) {
             ? planned.ends
             : getInfiniteRepetitions(planned);
 
+    // Cuotas ya pagadas antes de registrar la planificación en Antbear: no
+    // generan scheduled_transactions (nunca podrán marcarse pagadas ni
+    // generar una transacción real), pero sí corren el calendario — la
+    // primera cuota generada debe caer en la fecha real que le corresponde,
+    // no en `first_payment`. Se acota por seguridad aunque la validación
+    // real vive en los formularios.
+    const alreadyPaid = Math.max(0, Math.min(Number(planned.already_paid_installments) || 0, repetitions));
+
     let currentDate = new Date(firstPayment);
 
     for (let i = 1; i <= repetitions; i++) {
-        console.log(`Generando transacción programada #${i} para la fecha:`, currentDate.toISOString());
+        if (i <= alreadyPaid) {
+            // Se salta la fila, pero igual se avanza la fecha (al final del
+            // loop) para que la cuota alreadyPaid+1 quede en su fecha real.
+        } else {
+            console.log(`Generando transacción programada #${i} para la fecha:`, currentDate.toISOString());
 
-        scheduled.push({
-            id: Crypto.randomUUID(),
-            planned_id: plannedId,
-            repetition: i,
+            scheduled.push({
+                id: Crypto.randomUUID(),
+                planned_id: plannedId,
+                repetition: i,
 
-            // Copia explícita antes de mutar currentDate, así el orden de las
-            // líneas dentro del loop deja de importar para la fecha guardada
-            scheduled_date: new Date(currentDate).toISOString(),
-            title: planned.title,
-            notes: planned.notes || null,
-            status: 'pending',
-            created_at: new Date().toISOString(),
-            updated_at: new Date().toISOString(),
-            deleted_at: null,
-            is_synced: 0
-        });
+                // Copia explícita antes de mutar currentDate, así el orden de las
+                // líneas dentro del loop deja de importar para la fecha guardada
+                scheduled_date: new Date(currentDate).toISOString(),
+                title: planned.title,
+                notes: planned.notes || null,
+                status: 'pending',
+                created_at: new Date().toISOString(),
+                updated_at: new Date().toISOString(),
+                deleted_at: null,
+                is_synced: 0
+            });
+        }
 
         switch (planned.interval?.toLowerCase()) {
 

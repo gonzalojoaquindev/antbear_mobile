@@ -45,8 +45,13 @@ export function PlannedProgressCard({ items }: PlannedProgressCardProps) {
             <View style={styles.list}>
                 {items.map((item, index) => {
                     const color = item.category_color || FALLBACK_COLOR;
-                    const totalInstallments = Number(item.total_installments ?? 0);
-                    const paidInstallments = Number(item.paid_installments ?? 0);
+                    // `ends` es el total real de cuotas (incluye las pagadas antes de
+                    // Antbear, que nunca generan scheduled_transactions); se prioriza
+                    // sobre total_installments (COUNT de filas reales), que las
+                    // subestima. Igual con paidInstallments: se suman las pagadas
+                    // dentro de la app más las que ya venían pagadas antes.
+                    const totalInstallments = Number(item.ends ?? 0) || Number(item.total_installments ?? 0);
+                    const paidInstallments = Number(item.already_paid_installments ?? 0) + Number(item.paid_installments ?? 0);
                     const currentInstallment = Math.min(paidInstallments + 1, totalInstallments || 1);
 
                     const totalAmount = resolveTotalAmount(item);

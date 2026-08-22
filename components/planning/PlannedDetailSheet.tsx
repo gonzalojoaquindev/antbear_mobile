@@ -4,8 +4,7 @@ import {
     ScrollView, TextInput, Switch, Animated, Dimensions, Platform,
     KeyboardAvoidingView, Alert, ActivityIndicator,
 } from 'react-native';
-import { X, CreditCard as Edit3, Save, Trash2, Calendar, Repeat, ChevronDown, CircleCheck as CheckCircle, Clock, CircleAlert as AlertCircle, Ban, TrendingDown, TrendingUp, ArrowLeftRight, CreditCard, ChevronRight } from 'lucide-react-native';
-import { supabase } from '../../lib/supabase';
+import { X, CreditCard as Edit3, Save, Trash2, Calendar, Repeat, ChevronDown, CircleCheck as CheckCircle, Clock, CircleAlert as AlertCircle, Ban, TrendingDown, TrendingUp, ArrowLeftRight, CreditCard, ChevronRight, Pencil, RotateCcw } from 'lucide-react-native';
 import { Select } from '../ui/Select';
 import { Input } from '../ui/Input';
 import { DateField } from '../ui/DateField';
@@ -15,6 +14,7 @@ import { MarkPaidModal } from './MarkPaidModal';
 import { colors, spacing, typography, radius } from '../../src/constants/theme';
 import { formatCurrency, formatDate, formatAmountInput, parseAmountInput } from '../../src/utils/format';
 import { resolvePlanTypeId } from '../../src/domain/plannedTransactions/resolvePlanType';
+import { validateAlreadyPaidInstallments } from '../../src/domain/plannedTransactions/validateAlreadyPaidInstallments';
 
 const { height: SCREEN_H } = Dimensions.get('window');
 
@@ -78,6 +78,24 @@ const INTERVAL_LABELS: Record<string, string> = {
     daily: 'día(s)', weekly: 'semana(s)', monthly: 'mes(es)', annual: 'año(s)',
 };
 
+/** Compara fecha programada vs. fecha real de pago (solo día, sin hora). */
+function getPaymentTiming(sch: any): { onTime: boolean; days: number; label: string } | null {
+    // scheduled_transactions no tiene columna "real_date" (ver
+    // ScheduledTransactionsRepository.markAsPaid): la fecha real de pago
+    // queda en "execution_date" de esa misma fila.
+    const realDate = sch.execution_date ?? sch.real_date;
+    if (!realDate || !sch.scheduled_date) return null;
+
+    const scheduled = new Date(sch.scheduled_date);
+    scheduled.setHours(0, 0, 0, 0);
+    const real = new Date(realDate);
+    real.setHours(0, 0, 0, 0);
+
+    const diffDays = Math.round((real.getTime() - scheduled.getTime()) / 86400000);
+    if (diffDays <= 0) return { onTime: true, days: 0, label: 'Pagada a tiempo' };
+    return { onTime: false, days: diffDays, label: `${diffDays} día${diffDays === 1 ? '' : 's'} de retraso` };
+}
+
 /* ── Section divider ─────────────────────────────────────────── */
 function SectionDiv({ label }: { label: string }) {
     return (
@@ -99,6 +117,9 @@ interface Props {
     onDelete: (id: string) => Promise<{ error: any }>;
     onUpdateScheduled: (id: string, payload: { real_amount: number; real_date: string; notes: string; status: string }) => Promise<any>;
     onCancelScheduled: (id: string) => Promise<any>;
+    onEditPaidScheduled?: (id: string, payload: any) => Promise<any>;
+    onRevertScheduled?: (id: string) => Promise<any>;
+    onGetScheduledTransaction?: (id: string) => Promise<any>;
     accounts?: any[];
     accountsLoading?: boolean;
     plannedTransactionTypes?: any[];
@@ -109,6 +130,7 @@ export function PlannedDetailSheet({
     visible, item, scheduledItems, onClose,
     onUpdate, onDelete, onUpdateScheduled, onCancelScheduled, accounts,
     accountsLoading, plannedTransactionTypes = [],
+    onEditPaidScheduled, onRevertScheduled, onGetScheduledTransaction,
 }: Props) {
     const slideAnim = useRef(new Animated.Value(SCREEN_H)).current;
 
@@ -127,10 +149,17 @@ export function PlannedDetailSheet({
     const [every, setEvery] = useState('1');
     const [interval, setInterval] = useState('mes');
     const [ends, setEnds] = useState('');
+    const [alreadyPaidInstallments, setAlreadyPaidInstallments] = useState('0');
 
 
     /* ── mark paid modal ─────────────────────────────────────────── */
     const [markPaidItem, setMarkPaidItem] = useState<any>(null);
+
+    /* ── edit paid cuota modal ───────────────────────────────────── */
+    const [editPaidItem, setEditPaidItem] = useState<any>(null);
+    const [editPaidTransaction, setEditPaidTransaction] = useState<any>(null);
+    const [loadingEditPaid, setLoadingEditPaid] = useState(false);
+    const [revertingId, setRevertingId] = useState<string | null>(null);
 
     /* ── animation ───────────────────────────────────────────────── */
     useEffect(() => {
@@ -153,6 +182,7 @@ export function PlannedDetailSheet({
             setEvery(String(item.every ?? 1));
             setInterval(item.interval ?? item.repeat_type ?? 'mes');
             setEnds(item.ends ? String(item.ends) : '');
+            setAlreadyPaidInstallments(String(item.already_paid_installments ?? 0));
             setNotes(item.notes ?? '');
             setEditing(false);
         }
@@ -175,10 +205,49 @@ export function PlannedDetailSheet({
     const paidCount = scheduledItems.filter(s => s.status === 'paid').length;
     const totalScheduled = scheduledItems.length;
 
+    // Cuotas pagadas antes de registrar la planificación en Antbear (no
+    // existen como scheduled_transactions, así que no las cuentan
+    // pendingCount/paidCount arriba, pero sí forman parte del progreso real
+    // de la deuda).
+    const alreadyPaidVal = Number(item.already_paid_installments ?? 0);
+    // Ninguna cuota real (paid/cancelled) impide seguir corrigiendo este
+    // valor sin riesgo de desincronizar pagos ya registrados.
+    const hasRealActivity = scheduledItems.some((s: any) => s.status === 'paid' || s.status === 'cancelled');
+
+    // Cuotas ordenadas por fecha programada, solo para el orden de la lista
+    // — el número mostrado usa `repetition` (el número real y estable de
+    // cada cuota), no la posición en este arreglo, porque con cuotas ya
+    // pagadas antes de Antbear la primera fila real puede ser, por ejemplo,
+    // la 10/20, no la 1/20.
+    const sortedScheduledItems = [...scheduledItems].sort(
+        (a: any, b: any) =>
+            new Date(a.scheduled_date).getTime() - new Date(b.scheduled_date).getTime()
+    );
+    // La recurrencia periódica (sin fin) no tiene un total real de cuotas
+    // (ver generateScheduledTransactions), así que no se numeran.
+    const showInstallmentIndex = !(item.is_recurrent && item.ends == null) && Number(item.ends ?? 0) > 1;
+
+    // Progreso de la planificación recurrente con fin definido (ends),
+    // incluyendo las cuotas ya pagadas antes de Antbear.
+    const recurrenceTotal = item.ends ?? totalScheduled;
+    const totalPaidForProgress = paidCount + alreadyPaidVal;
+    const progressRatio = recurrenceTotal > 0 ? Math.min(totalPaidForProgress / recurrenceTotal, 1) : 0;
+    const showProgress = item.is_recurrent && !!item.ends;
+
     /* ── handlers ────────────────────────────────────────────────── */
     const handleSave = async () => {
-        setSaving(true);
         const endsVal = ends ? parseInt(ends) : null;
+        const alreadyPaidInstallmentsVal = parseInt(alreadyPaidInstallments) || 0;
+
+        if (is_recurrent && endsVal && !hasRealActivity) {
+            const validationError = validateAlreadyPaidInstallments(alreadyPaidInstallmentsVal, endsVal);
+            if (validationError) {
+                Alert.alert('Cuotas ya pagadas', validationError);
+                return;
+            }
+        }
+
+        setSaving(true);
         const payload: any = {
             // Campos que este formulario no edita: se preservan tal cual venían
             // en `item`, porque el UPDATE sobrescribe la fila completa y de lo
@@ -202,6 +271,9 @@ export function PlannedDetailSheet({
             interval: interval || null,
             repeat_interval: parseInt(every) || 1,
             ends: endsVal,
+            // Bloqueado una vez que existe alguna cuota real pagada/cancelada
+            // dentro de Antbear, para no desincronizar pagos ya registrados.
+            already_paid_installments: hasRealActivity ? (item.already_paid_installments ?? 0) : alreadyPaidInstallmentsVal,
             total_amount: is_recurrent && endsVal ? amountVal * endsVal : null,
             // Se recalcula junto con is_recurrent/ends para que no quede
             // desincronizado del tipo real de la planificación (ver NewPlanForm).
@@ -250,6 +322,58 @@ export function PlannedDetailSheet({
             { text: 'No', style: 'cancel' },
             { text: 'Cancelar cuota', style: 'destructive', onPress: () => onCancelScheduled(id) },
         ]);
+    };
+
+    const handleOpenEditPaid = async (sch: any) => {
+        if (!onGetScheduledTransaction || !onEditPaidScheduled) return;
+        setLoadingEditPaid(true);
+        try {
+            const transaction = await onGetScheduledTransaction(sch.id);
+            if (!transaction) {
+                Alert.alert('No encontrada', 'No se encontró la transacción registrada para esta cuota.');
+                return;
+            }
+            setEditPaidTransaction(transaction);
+            setEditPaidItem(sch);
+        } catch (err: any) {
+            Alert.alert('Error', err?.message ?? 'No se pudo cargar la transacción registrada');
+        } finally {
+            setLoadingEditPaid(false);
+        }
+    };
+
+    const handleConfirmEditPaid = async (id: string, payload: any) => {
+        if (!onEditPaidScheduled) return;
+        const { error } = await onEditPaidScheduled(id, payload);
+        if (error) {
+            Alert.alert('Error al guardar', error.message ?? String(error));
+            return;
+        }
+        setEditPaidItem(null);
+        setEditPaidTransaction(null);
+    };
+
+    const handleRevertScheduled = (sch: any) => {
+        Alert.alert(
+            'Revertir cuota pagada',
+            'Se eliminará la transacción real asociada y el saldo de la cuenta volverá al estado anterior al pago. La cuota quedará pendiente nuevamente.',
+            [
+                { text: 'No', style: 'cancel' },
+                {
+                    text: 'Revertir',
+                    style: 'destructive',
+                    onPress: async () => {
+                        if (!onRevertScheduled) return;
+                        setRevertingId(sch.id);
+                        const { error } = await onRevertScheduled(sch.id);
+                        setRevertingId(null);
+                        if (error) {
+                            Alert.alert('Error al revertir', error.message ?? String(error));
+                        }
+                    },
+                },
+            ]
+        );
     };
     console.log('PlannedDetailSheet item:', JSON.stringify(item, null, 2));
 
@@ -322,6 +446,26 @@ export function PlannedDetailSheet({
                                     <Text style={s.summaryValue}>{paidCount}/{totalScheduled}</Text>
                                     <Text style={s.summaryMeta}>{pendingCount} pend.</Text>
                                 </View>
+                            </View>
+                        )}
+
+                        {/* ── Progreso de la recurrencia ───────────────────── */}
+                        {!editing && showProgress && (
+                            <View style={s.progressWrap}>
+                                <View style={s.progressHeader}>
+                                    <Text style={s.progressLabel}>Progreso</Text>
+                                    <Text style={s.progressValue}>
+                                        {totalPaidForProgress}/{recurrenceTotal} · {Math.round(progressRatio * 100)}%
+                                    </Text>
+                                </View>
+                                <View style={s.progressTrack}>
+                                    <View style={[s.progressFill, { width: `${progressRatio * 100}%`, backgroundColor: tColor }]} />
+                                </View>
+                                {alreadyPaidVal > 0 && (
+                                    <Text style={s.progressNote}>
+                                        Incluye {alreadyPaidVal} cuota{alreadyPaidVal === 1 ? '' : 's'} pagada{alreadyPaidVal === 1 ? '' : 's'} antes de registrar esta planificación
+                                    </Text>
+                                )}
                             </View>
                         )}
 
@@ -424,6 +568,26 @@ export function PlannedDetailSheet({
                                                 placeholderTextColor={colors.textMuted}
                                             />
                                         </View>
+
+                                        {!!ends && (
+                                            <View style={s.fieldWrap}>
+                                                <Text style={s.fieldLabel}>Cuotas ya pagadas antes de registrar esto en Antbear</Text>
+                                                <TextInput
+                                                    style={[s.textInput, hasRealActivity && s.textInputDisabled]}
+                                                    value={alreadyPaidInstallments}
+                                                    onChangeText={setAlreadyPaidInstallments}
+                                                    keyboardType="number-pad"
+                                                    placeholder="0"
+                                                    placeholderTextColor={colors.textMuted}
+                                                    editable={!hasRealActivity}
+                                                />
+                                                <Text style={s.fieldHint}>
+                                                    {hasRealActivity
+                                                        ? 'No editable: ya hay cuotas pagadas o canceladas registradas en Antbear para esta planificación.'
+                                                        : 'No generan cuotas programadas ni afectan tus cuentas — la próxima cuota que Antbear gestione empezará después de estas.'}
+                                                </Text>
+                                            </View>
+                                        )}
                                     </>
                                 )}
 
@@ -469,17 +633,21 @@ export function PlannedDetailSheet({
                         {/* ── Scheduled transactions list ───────────────────── */}
                         <SectionDiv label={`CUOTAS PROGRAMADAS (${totalScheduled})`} />
 
-                        {scheduledItems.length === 0 ? (
+                        {sortedScheduledItems.length === 0 ? (
                             <View style={s.emptyScheduled}>
                                 <Calendar size={28} color={colors.textMuted} />
                                 <Text style={s.emptyText}>No hay cuotas programadas</Text>
                             </View>
                         ) : (
-                            scheduledItems.map((sch: any) => {
+                            sortedScheduledItems.map((sch: any) => {
                                 const sc = STATUS_COLOR[sch.status] ?? colors.textMuted;
                                 const sl = STATUS_LABEL[sch.status] ?? sch.status;
                                 const si = STATUS_ICON[sch.status] ?? null;
                                 const isPending = sch.status === 'pending';
+                                const installmentLabel = showInstallmentIndex
+                                    ? `${sch.repetition}/${item.ends}`
+                                    : null;
+                                const timing = sch.status === 'paid' ? getPaymentTiming(sch) : null;
 
                                 return (
                                     <View key={sch.id} style={s.schCard}>
@@ -491,7 +659,10 @@ export function PlannedDetailSheet({
                                                 <View style={{ flex: 1 }}>
                                                     <View style={s.metaItem}>
                                                         <Calendar size={12} color={colors.textMuted} />
-                                                        <Text style={s.schDate}>{formatDate(sch.scheduled_date)}</Text>
+                                                        <Text style={s.schDate}>
+                                                            {installmentLabel ? `Cuota ${installmentLabel} · ` : ''}
+                                                            {formatDate(sch.scheduled_date)}
+                                                        </Text>
                                                     </View>
                                                     <Text style={[s.schAmount, { color: isPending ? colors.warning : sc }]}>
                                                         {formatCurrency(parseFloat(sch.amount ?? 0))}
@@ -512,6 +683,18 @@ export function PlannedDetailSheet({
                                                 </View>
                                             </View>
 
+                                            {timing && (
+                                                <View style={s.timingRow}>
+                                                    {timing.onTime
+                                                        ? <CheckCircle size={11} color={colors.success} />
+                                                        : <AlertCircle size={11} color={colors.warning} />
+                                                    }
+                                                    <Text style={[s.timingText, { color: timing.onTime ? colors.success : colors.warning }]}>
+                                                        {timing.label} · {formatDate(sch.execution_date ?? sch.real_date)}
+                                                    </Text>
+                                                </View>
+                                            )}
+
                                             {sch.notes ? (
                                                 <Text style={s.schNotes} numberOfLines={1}>{sch.notes}</Text>
                                             ) : null}
@@ -524,6 +707,31 @@ export function PlannedDetailSheet({
                                                     </TouchableOpacity>
                                                     <TouchableOpacity style={s.cancelSchBtn} onPress={() => handleCancelScheduled(sch.id)}>
                                                         <Ban size={13} color={colors.textMuted} />
+                                                    </TouchableOpacity>
+                                                </View>
+                                            )}
+
+                                            {sch.status === 'paid' && (
+                                                <View style={s.schActions}>
+                                                    <TouchableOpacity
+                                                        style={s.editPaidBtn}
+                                                        onPress={() => handleOpenEditPaid(sch)}
+                                                        disabled={loadingEditPaid}
+                                                    >
+                                                        {loadingEditPaid
+                                                            ? <ActivityIndicator color={colors.textSecondary} size="small" />
+                                                            : <><Pencil size={13} color={colors.textSecondary} /><Text style={s.editPaidBtnText}>Editar</Text></>
+                                                        }
+                                                    </TouchableOpacity>
+                                                    <TouchableOpacity
+                                                        style={s.revertBtn}
+                                                        onPress={() => handleRevertScheduled(sch)}
+                                                        disabled={revertingId === sch.id}
+                                                    >
+                                                        {revertingId === sch.id
+                                                            ? <ActivityIndicator color={colors.error} size="small" />
+                                                            : <><RotateCcw size={13} color={colors.error} /><Text style={s.revertBtnText}>Revertir</Text></>
+                                                        }
                                                     </TouchableOpacity>
                                                 </View>
                                             )}
@@ -546,6 +754,18 @@ export function PlannedDetailSheet({
                 item={markPaidItem}
                 onClose={() => setMarkPaidItem(null)}
                 onConfirm={handleConfirmPaid}
+            />
+
+            <MarkPaidModal
+                accounts={accounts}
+                accountsLoading={accountsLoading}
+
+                mode="edit"
+                visible={!!editPaidItem}
+                item={editPaidItem}
+                initialTransaction={editPaidTransaction}
+                onClose={() => { setEditPaidItem(null); setEditPaidTransaction(null); }}
+                onConfirm={handleConfirmEditPaid}
             />
         </Modal>
     );
@@ -590,6 +810,15 @@ const s = StyleSheet.create({
     summaryCurrency: { ...typography.caption, color: colors.textMuted },
     summaryMeta: { ...typography.caption, color: colors.textMuted, fontSize: 10 },
 
+    // Progress
+    progressWrap: { marginBottom: spacing.sm },
+    progressHeader: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: spacing.xs },
+    progressLabel: { ...typography.caption, color: colors.textMuted },
+    progressValue: { ...typography.caption, color: colors.textSecondary, fontWeight: '700' },
+    progressTrack: { height: 6, borderRadius: radius.full, backgroundColor: colors.bgElevated, overflow: 'hidden' },
+    progressFill: { height: '100%', borderRadius: radius.full },
+    progressNote: { ...typography.caption, color: colors.textMuted, marginTop: spacing.xs, fontSize: 11 },
+
     // Tags
     tagsRow: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs, marginBottom: spacing.sm, alignItems: 'center' },
     metaItem: { flexDirection: 'row', alignItems: 'center', gap: 3 },
@@ -617,6 +846,8 @@ const s = StyleSheet.create({
         paddingHorizontal: spacing.md, height: 48,
         ...typography.body, color: colors.textPrimary,
     },
+    textInputDisabled: { opacity: 0.5 },
+    fieldHint: { ...typography.caption, color: colors.textMuted, marginTop: spacing.xs, fontSize: 11 },
     dateInput: {
         flexDirection: 'row', alignItems: 'center', gap: spacing.sm,
         backgroundColor: colors.bgInput, borderRadius: radius.md,
@@ -659,6 +890,8 @@ const s = StyleSheet.create({
     },
     statusText: { ...typography.caption, fontWeight: '700', fontSize: 10 },
     schRealAmount: { ...typography.caption, fontWeight: '600' },
+    timingRow: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: spacing.xs },
+    timingText: { ...typography.caption, fontWeight: '600', fontSize: 11 },
     schNotes: { ...typography.caption, color: colors.textMuted, marginTop: spacing.xs },
     schActions: { flexDirection: 'row', gap: spacing.xs, marginTop: spacing.sm },
     payBtn: {
@@ -672,6 +905,18 @@ const s = StyleSheet.create({
         backgroundColor: colors.bgInput, borderWidth: 1, borderColor: colors.border,
         alignItems: 'center', justifyContent: 'center',
     },
+    editPaidBtn: {
+        flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
+        gap: spacing.xs, height: 34, borderRadius: radius.sm,
+        backgroundColor: colors.bgInput, borderWidth: 1, borderColor: colors.border,
+    },
+    editPaidBtnText: { ...typography.caption, color: colors.textSecondary, fontWeight: '700', fontSize: 12 },
+    revertBtn: {
+        flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
+        gap: spacing.xs, height: 34, borderRadius: radius.sm,
+        backgroundColor: `${colors.error}0D`, borderWidth: 1, borderColor: `${colors.error}40`,
+    },
+    revertBtnText: { ...typography.caption, color: colors.error, fontWeight: '700', fontSize: 12 },
 
     // Empty scheduled
     emptyScheduled: { alignItems: 'center', paddingVertical: spacing.xl, gap: spacing.sm },

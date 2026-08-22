@@ -12,6 +12,7 @@ import { Button } from '../ui/Button';
 import { Select } from '../ui/Select';
 import { BrandIcon, hasBrandIcon } from '../ui/BrandIcon';
 import { colors, spacing, typography, radius } from '../../src/constants/theme';
+import { validateAlreadyPaidInstallments } from '../../src/domain/plannedTransactions/validateAlreadyPaidInstallments';
 
 // Tipo fijo: el crédito siempre corresponde a "Gasto con crédito" (GCC)
 const CREDIT_TYPE_TRANSACTION_ID = 'a19f0f26-f128-45a2-b2ed-d13c0b49c69d';
@@ -584,6 +585,7 @@ export function NewCreditForm({
     /* STATES */
     const [amount, setAmount] = useState('');
     const [installments, setInstallments] = useState('');
+    const [alreadyPaidInstallments, setAlreadyPaidInstallments] = useState('');
     const [title, setTitle] = useState('');
     const [accountId, setAccountId] = useState(firstCreditId);
 
@@ -676,6 +678,9 @@ export function NewCreditForm({
     const installmentsVal =
         parseInt(installments) || 0;
 
+    const alreadyPaidInstallmentsVal =
+        parseInt(alreadyPaidInstallments) || 0;
+
     const installmentAmt =
         installmentsVal > 0 && amountVal > 0
             ? amountVal * installmentsVal
@@ -701,6 +706,13 @@ export function NewCreditForm({
         ) {
             e.installments =
                 'Ingresa la cantidad de cuotas';
+        }
+
+        if (alreadyPaidInstallments) {
+            const alreadyPaidError = validateAlreadyPaidInstallments(alreadyPaidInstallmentsVal, installmentsVal);
+            if (alreadyPaidError) {
+                e.alreadyPaidInstallments = alreadyPaidError;
+            }
         }
 
         if (!firstPayment) {
@@ -745,6 +757,7 @@ export function NewCreditForm({
             every: 1,
             interval: 'mes',
             ends: installmentsVal,
+            already_paid_installments: alreadyPaidInstallmentsVal,
             total_amount: installmentAmt,
 
             // other
@@ -823,6 +836,16 @@ export function NewCreditForm({
                 placeholder="Ej: 12"
                 keyboardType="number-pad"
                 error={errors.installments}
+            />
+
+            {/* ALREADY PAID INSTALLMENTS */}
+            <Input
+                label="Cuotas ya pagadas antes de registrar esto en Antbear (opcional)"
+                value={alreadyPaidInstallments}
+                onChangeText={setAlreadyPaidInstallments}
+                placeholder="0"
+                keyboardType="number-pad"
+                error={errors.alreadyPaidInstallments}
             />
 
             {/* PREVIEW */}

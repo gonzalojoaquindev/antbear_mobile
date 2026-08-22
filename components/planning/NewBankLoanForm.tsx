@@ -13,6 +13,7 @@ import { Select } from '../ui/Select';
 import { BrandIcon, hasBrandIcon } from '../ui/BrandIcon';
 import { colors, spacing, typography, radius } from '../../src/constants/theme';
 import { formatCurrency } from '../../src/utils/format';
+import { validateAlreadyPaidInstallments } from '../../src/domain/plannedTransactions/validateAlreadyPaidInstallments';
 
 // Cuentas de tipo "Tarjeta de crédito" — un crédito bancario (consumo/hipotecario/etc.)
 // nunca se paga con tarjeta, así que se excluyen de los selectores de cuenta.
@@ -596,6 +597,7 @@ export function NewBankLoanForm({
     const [loanType, setLoanType] = useState('consumo');
     const [loanAmount, setLoanAmount] = useState('');
     const [installments, setInstallments] = useState('');
+    const [alreadyPaidInstallments, setAlreadyPaidInstallments] = useState('');
     const [title, setTitle] = useState(
         LOAN_TYPE_OPTIONS.find(o => o.value === 'consumo')?.label ?? ''
     );
@@ -701,6 +703,9 @@ export function NewBankLoanForm({
     const installmentsVal =
         parseInt(installments) || 0;
 
+    const alreadyPaidInstallmentsVal =
+        parseInt(alreadyPaidInstallments) || 0;
+
     const installmentAmt =
         installmentsVal > 0 && loanAmountVal > 0
             ? Math.round(loanAmountVal / installmentsVal)
@@ -726,6 +731,13 @@ export function NewBankLoanForm({
         ) {
             e.installments =
                 'Ingresa la cantidad de cuotas';
+        }
+
+        if (alreadyPaidInstallments) {
+            const alreadyPaidError = validateAlreadyPaidInstallments(alreadyPaidInstallmentsVal, installmentsVal);
+            if (alreadyPaidError) {
+                e.alreadyPaidInstallments = alreadyPaidError;
+            }
         }
 
         if (!firstPayment) {
@@ -770,6 +782,7 @@ export function NewBankLoanForm({
             every: 1,
             interval: 'mes',
             ends: installmentsVal,
+            already_paid_installments: alreadyPaidInstallmentsVal,
             total_amount: loanAmountVal,
 
             // other
@@ -856,6 +869,16 @@ export function NewBankLoanForm({
                 placeholder="Ej: 24"
                 keyboardType="number-pad"
                 error={errors.installments}
+            />
+
+            {/* ALREADY PAID INSTALLMENTS */}
+            <Input
+                label="Cuotas ya pagadas antes de registrar esto en Antbear (opcional)"
+                value={alreadyPaidInstallments}
+                onChangeText={setAlreadyPaidInstallments}
+                placeholder="0"
+                keyboardType="number-pad"
+                error={errors.alreadyPaidInstallments}
             />
 
             {/* PREVIEW */}

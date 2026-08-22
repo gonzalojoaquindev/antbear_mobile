@@ -21,18 +21,20 @@ export function Select({ label, value, options, onChange, placeholder = 'Selecci
       </TouchableOpacity>
       {open && (
         <View style={styles.dropdown}>
-          {options.map(item => (
-            <TouchableOpacity
-              key={String(item.value)}
-              style={[styles.option, item.value === value && styles.optionSelected]}
-              onPress={() => { onChange(item.value); setOpen(false); }}
-            >
-              <Text style={[styles.optionText, item.value === value && styles.optionTextActive]}>
-                {item.label}
-              </Text>
-              {item.value === value && <Check size={14} color={colors.primary} />}
-            </TouchableOpacity>
-          ))}
+          <ScrollView style={styles.dropdownScroll} nestedScrollEnabled keyboardShouldPersistTaps="handled">
+            {options.map(item => (
+              <TouchableOpacity
+                key={String(item.value)}
+                style={[styles.option, item.value === value && styles.optionSelected]}
+                onPress={() => { onChange(item.value); setOpen(false); }}
+              >
+                <Text style={[styles.optionText, item.value === value && styles.optionTextActive]}>
+                  {item.label}
+                </Text>
+                {item.value === value && <Check size={14} color={colors.primary} />}
+              </TouchableOpacity>
+            ))}
+          </ScrollView>
         </View>
       )}
     </View>
@@ -55,6 +57,7 @@ const styles = StyleSheet.create({
     borderColor: colors.primary, borderBottomLeftRadius: radius.md, borderBottomRightRadius: radius.md,
     overflow: 'hidden', maxHeight: 220,
   },
+  dropdownScroll: { maxHeight: 220 },
   option: {
     flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
     paddingHorizontal: spacing.md, paddingVertical: spacing.sm + 2,

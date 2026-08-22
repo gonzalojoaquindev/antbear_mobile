@@ -10,6 +10,8 @@ export class BudgetsRepository {
     static async create(data: {
         user_id?: string;
         category_id?: string;
+        subcategory_id?: string;
+        origin_account_id?: string;
         period_year: number;
         period_month: number;
         amount?: number;
@@ -25,6 +27,8 @@ export class BudgetsRepository {
             id,
             user_id,
             category_id,
+            subcategory_id,
+            origin_account_id,
             period_year,
             period_month,
             amount,
@@ -34,12 +38,14 @@ export class BudgetsRepository {
             created_at,
             updated_at
         )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         `,
             [
                 id,
                 data.user_id ?? null,
                 data.category_id ?? null,
+                data.subcategory_id ?? null,
+                data.origin_account_id ?? null,
                 data.period_year,
                 data.period_month,
                 data.amount ?? 0,
@@ -62,9 +68,14 @@ export class BudgetsRepository {
         b.*,
         c.name  AS category_name,
         c.icon  AS category_icon,
-        c.color AS category_color
+        c.color AS category_color,
+        sc.name AS subcategory_name,
+        sc.icon AS subcategory_icon,
+        a.name  AS origin_account_name
       FROM budgets b
       LEFT JOIN categories c ON b.category_id = c.id
+      LEFT JOIN subcategories sc ON b.subcategory_id = sc.id
+      LEFT JOIN personal_accounts a ON b.origin_account_id = a.id
       WHERE b.user_id = ?
         AND b.period_year = ?
         AND b.period_month = ?
@@ -77,29 +88,47 @@ export class BudgetsRepository {
         return rows;
     }
 
-    // Suma de gastos reales por categoría dentro del rango del período contable
-    // vigente. Una sola query agregada (no N+1 por presupuesto).
-    static async getSpentByCategoriesInPeriod(userId: string, startDate: string, endDate: string) {
+    // Gasto real de UN presupuesto: calza por subcategoría si el presupuesto
+    // la define, si no por categoría (compatible con presupuestos antiguos
+    // sin subcategoría); y por cuenta de origen solo si el presupuesto la
+    // exige. Una consulta por presupuesto en vez de una agregada para todos
+    // — son pocos presupuestos por período, y cada uno puede tener una
+    // regla de matching distinta.
+    static async getSpentForBudget(
+        userId: string,
+        budget: { category_id: string | null; subcategory_id: string | null; origin_account_id: string | null },
+        startDate: string,
+        endDate: string
+    ): Promise<number> {
 
         const placeholders = EXPENSE_CODES.map(() => '?').join(', ');
 
-        const rows = await db.getAllAsync(
+        const row = await db.getFirstAsync<{ spent: number }>(
             `
-      SELECT
-        t.category_id AS category_id,
-        SUM(t.amount) AS spent
+      SELECT COALESCE(SUM(t.amount), 0) AS spent
       FROM transactions t
       LEFT JOIN system_types st ON t.type_id = st.id
       WHERE t.user_id = ?
         AND t.deleted_at IS NULL
         AND st.code IN (${placeholders})
+        AND (
+            (? IS NOT NULL AND t.subcategory_id = ?)
+            OR (? IS NULL AND t.category_id = ?)
+        )
+        AND (? IS NULL OR t.origin_account_id = ?)
         AND date(t.execution_date) BETWEEN date(?) AND date(?)
-      GROUP BY t.category_id
       `,
-            [userId, ...EXPENSE_CODES, startDate, endDate]
+            [
+                userId,
+                ...EXPENSE_CODES,
+                budget.subcategory_id, budget.subcategory_id,
+                budget.subcategory_id, budget.category_id,
+                budget.origin_account_id, budget.origin_account_id,
+                startDate, endDate,
+            ]
         );
 
-        return rows as { category_id: string; spent: number }[];
+        return Number(row?.spent ?? 0);
     }
 
     static async getPendingSync() {
@@ -119,6 +148,8 @@ export class BudgetsRepository {
         id: string,
         data: {
             category_id?: string;
+            subcategory_id?: string;
+            origin_account_id?: string;
             period_year: number;
             period_month: number;
             amount?: number;
@@ -140,6 +171,8 @@ export class BudgetsRepository {
         UPDATE budgets
         SET
             category_id = ?,
+            subcategory_id = ?,
+            origin_account_id = ?,
             period_year = ?,
             period_month = ?,
             amount = ?,
@@ -151,6 +184,8 @@ export class BudgetsRepository {
         `,
             [
                 data.category_id ?? null,
+                data.subcategory_id ?? null,
+                data.origin_account_id ?? null,
                 data.period_year,
                 data.period_month,
                 data.amount ?? 0,

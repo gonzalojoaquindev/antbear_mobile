@@ -165,6 +165,7 @@ export class ScheduledTransactionsRepository {
   pt.ends,
   pt.total_amount,
   pt.pac,
+  pt.already_paid_installments,
 
 
   c.name  AS category_name,
@@ -346,6 +347,21 @@ ORDER BY st.created_at DESC
         );
 
 
+    }
+
+    static async unmarkAsPaid(id: string) {
+        await db.runAsync(
+            `
+      UPDATE scheduled_transactions
+      SET status = 'pending',
+      execution_date = NULL,
+      sync_status = 'pending',
+      sync_action = 'update',
+      updated_at = ?
+      WHERE id = ?
+      `,
+            [new Date().toISOString(), id]
+        );
     }
 
     static async updateStatus(id: string, status: string) {

@@ -2,7 +2,6 @@ import React, { useState, useEffect } from 'react';
 import { View, Text, StyleSheet, ScrollView, RefreshControl, Dimensions } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { TrendingUp, TrendingDown, CircleCheck as CheckCircle, Clock, CircleAlert as AlertCircle } from 'lucide-react-native';
-/* import { supabase } from '../../lib/supabase'; */
 import { useAuth } from '../../src/context/AuthContext';
 
 import { Card } from '../../components/ui/Card';
@@ -16,25 +15,12 @@ const { width: SCREEN_WIDTH } = Dimensions.get('window');
 export default function ComparisonScreen() {
   const { user } = useAuth();
   const [stats, setStats] = useState<any>(null);
-  /* const [comparisonData, setComparisonData] = useState<any[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [refreshing, setRefreshing] = useState(false); */
   const {
     comparisonData,
     loading,
     refreshing,
     onRefresh
   } = useLocalComparison(user?.id);
-
-  console.log("comparisonData:", comparisonData);
-
-  /* const fetchComparison = async () => {
-    if (!user) return;
-    setLoading(true);
-    const { data } = await supabase.from('scheduled_vs_real').select('*').eq('user_id', user.id).order('planned_date', { ascending: false }).limit(50);
-    if (data) { setComparisonData(data); computeStats(data); }
-    setLoading(false);
-  }; */
 
   const computeStats = (data: any[]) => {
     const paid = data.filter(d => d.status === 'paid');
@@ -51,10 +37,6 @@ export default function ComparisonScreen() {
   useEffect(() => {
     computeStats(comparisonData);
   }, [comparisonData]);
-
-  /*   useEffect(() => { fetchComparison(); }, [user]); */
-
-  /* const onRefresh = async () => { setRefreshing(true); await fetchComparison(); setRefreshing(false); }; */
 
   return (
     <SafeAreaView style={styles.root} edges={['top']}>

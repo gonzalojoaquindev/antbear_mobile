@@ -7,6 +7,8 @@ import { syncBenefited } from '../syncBenefited';
 import { syncInstitutions } from '../syncInstitutions';
 import { syncPersonalAccounts } from '../syncPersonalAccounts';
 import { syncBudgets } from '../syncBudgets';
+import { syncSharedBudgets } from '../syncSharedBudgets';
+import { syncSharedBudgetMembers } from '../syncSharedBudgetMembers';
 
 let isSyncing = false;
 
@@ -28,6 +30,8 @@ export async function syncAllPending() {
         await syncScheduledTransactions();
         await syncTransactions();
         await syncBudgets();
+        await syncSharedBudgets();
+        await syncSharedBudgetMembers();
         console.log('✅ Sincronización pendiente completada');
     } finally {
         isSyncing = false;

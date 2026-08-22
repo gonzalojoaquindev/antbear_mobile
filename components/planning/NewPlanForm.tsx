@@ -18,6 +18,7 @@ import { BrandIcon, hasBrandIcon } from '../ui/BrandIcon';
 import { colors, spacing, typography, radius } from '../../src/constants/theme';
 import { formatCurrency } from '../../src/utils/format';
 import { resolvePlanTypeId } from '../../src/domain/plannedTransactions/resolvePlanType';
+import { validateAlreadyPaidInstallments } from '../../src/domain/plannedTransactions/validateAlreadyPaidInstallments';
 
 // Elimina TX_MODES completo y pon esto:
 const TX_META: Record<string, { color: string; icon: React.ComponentType<any> }> = {
@@ -291,6 +292,7 @@ export function NewPlanForm({ transactionTypes, plannedTransactionTypes, account
   const [every, setEvery] = useState(initialValues?.every ?? '1');
   const [interval, setInterval] = useState(initialValues?.interval ?? 'mes');
   const [ends, setEnds] = useState('');
+  const [alreadyPaidInstallments, setAlreadyPaidInstallments] = useState('');
   const [pac, setPac] = useState(false);
 
   /*   // Remote data
@@ -338,6 +340,7 @@ export function NewPlanForm({ transactionTypes, plannedTransactionTypes, account
   // Computed total_amount
   const amountVal = parseFloat(amount) || 0;
   const endsVal = parseInt(ends) || 0;
+  const alreadyPaidInstallmentsVal = parseInt(alreadyPaidInstallments) || 0;
   const totalAmount = is_recurrent && endsVal > 0 ? amountVal * endsVal : null;
 
   // Tipo de plan derivado automáticamente de is_recurrent/ends (ver resolvePlanType.ts):
@@ -357,6 +360,10 @@ export function NewPlanForm({ transactionTypes, plannedTransactionTypes, account
     if (selectedType?.code === 'TEC' && destId === originId) e.destId = 'Las cuentas deben ser distintas';
     if (!firstPayment) e.firstPayment = 'Ingresa la fecha de inicio';
     if (is_recurrent && (!every || parseInt(every) < 1)) e.every = 'Ingresa un número mayor a 0';
+    if (is_recurrent && endsVal > 0 && alreadyPaidInstallments) {
+      const alreadyPaidError = validateAlreadyPaidInstallments(alreadyPaidInstallmentsVal, endsVal);
+      if (alreadyPaidError) e.alreadyPaidInstallments = alreadyPaidError;
+    }
     setErrors(e);
     return Object.keys(e).length === 0;
   };
@@ -395,6 +402,7 @@ export function NewPlanForm({ transactionTypes, plannedTransactionTypes, account
       interval: is_recurrent ? interval : null,
       /*  is_recurrent_type: is_recurrent ? interval : 'none', */
       ends: endsVal || null,
+      already_paid_installments: is_recurrent && endsVal > 0 ? alreadyPaidInstallmentsVal : 0,
       total_amount: totalAmount,
 
       // other
@@ -514,6 +522,17 @@ export function NewPlanForm({ transactionTypes, plannedTransactionTypes, account
             keyboardType="number-pad"
             placeholder="Ej: 12"
           />
+
+          {endsVal > 0 && (
+            <Input
+              label="Cuotas ya pagadas antes de registrar esto en Antbear (opcional)"
+              value={alreadyPaidInstallments}
+              onChangeText={setAlreadyPaidInstallments}
+              keyboardType="number-pad"
+              placeholder="0"
+              error={errors.alreadyPaidInstallments}
+            />
+          )}
 
           {totalAmount ? (
             <View style={styles.totalBox}>

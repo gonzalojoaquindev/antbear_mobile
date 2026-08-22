@@ -6,6 +6,8 @@ import {
     ScrollView,
     TouchableOpacity,
     RefreshControl,
+    Alert,
+    ActivityIndicator,
 } from 'react-native';
 
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -18,6 +20,8 @@ import {
     Landmark,
     ChevronRight,
     ChevronLeft,
+    RotateCcw,
+    Pencil,
 } from 'lucide-react-native';
 
 /* import { useAccounts } from '../../src/hooks/useAccounts'; */
@@ -255,6 +259,10 @@ export default function PlanningScreen() {
     const [scheduledMonthOffset, setScheduledMonthOffset] = useState(0);
     const [markPaidItem, setMarkPaidItem] = useState<any>(null);
     const [detailItem, setDetailItem] = useState<any>(null);
+    const [revertingScheduledId, setRevertingScheduledId] = useState<string | null>(null);
+    const [editPaidCardItem, setEditPaidCardItem] = useState<any>(null);
+    const [editPaidCardTransaction, setEditPaidCardTransaction] = useState<any>(null);
+    const [loadingEditPaidCardId, setLoadingEditPaidCardId] = useState<string | null>(null);
 
 
     /* ------------------------------------ */
@@ -279,7 +287,12 @@ export default function PlanningScreen() {
         reload: reloadScheduledTransactions,
     } = useLocalScheduledTransactions();
 
-    const { createTransaction } = useLocalTransactions();
+    const {
+        createTransaction,
+        getTransactionByScheduledId,
+        revertPaidTransaction,
+        updatePaidScheduledTransaction,
+    } = useLocalTransactions();
 
     const handleCreatePlannedTransaction = async (payload: any) => {
         const result = await createPlannedTransaction(payload);
@@ -326,6 +339,45 @@ export default function PlanningScreen() {
 
     const handleCancelScheduled = async (id: string) => {
         return handleUpdateScheduled(id, { status: 'cancelled' });
+    };
+
+    const handleEditPaidScheduled = async (id: string, payload: any) => {
+        try {
+            const result = await updatePaidScheduledTransaction(id, payload);
+            if (result.error) {
+                return result;
+            }
+
+            const execution_date = payload.execution_date || new Date().toISOString();
+            await ScheduledTransactionsRepository.markAsPaid(id, execution_date);
+
+            await reloadScheduledTransactions();
+            return { data: true, error: null };
+        } catch (err) {
+            console.error('Error editando cuota pagada:', err);
+            return { data: null, error: { message: 'Error editando cuota pagada' } };
+        }
+    };
+
+    const handleRevertScheduled = async (id: string) => {
+        try {
+            const result = await revertPaidTransaction(id);
+            if (result.error) {
+                return result;
+            }
+
+            await ScheduledTransactionsRepository.unmarkAsPaid(id);
+
+            await reloadScheduledTransactions();
+            return { data: true, error: null };
+        } catch (err) {
+            console.error('Error revirtiendo cuota:', err);
+            return { data: null, error: { message: 'Error revirtiendo cuota' } };
+        }
+    };
+
+    const handleGetScheduledTransaction = async (id: string) => {
+        return await getTransactionByScheduledId(id);
     };
 
     const handleUpdatePlanned = async (_id: string, payload: any) => {
@@ -443,6 +495,59 @@ export default function PlanningScreen() {
     };
 
     /* ------------------------------------ */
+
+    const confirmRevertScheduled = (item: any) => {
+        Alert.alert(
+            'Revertir cuota pagada',
+            'Se eliminará la transacción real asociada y el saldo de la cuenta volverá al estado anterior al pago. La cuota quedará pendiente nuevamente.',
+            [
+                { text: 'No', style: 'cancel' },
+                {
+                    text: 'Revertir',
+                    style: 'destructive',
+                    onPress: async () => {
+                        setRevertingScheduledId(item.id);
+                        const { error } = await handleRevertScheduled(item.id);
+                        setRevertingScheduledId(null);
+                        if (error) {
+                            Alert.alert('Error al revertir', error.message ?? String(error));
+                        }
+                    },
+                },
+            ]
+        );
+    };
+
+    /* ------------------------------------ */
+
+    const handleOpenEditPaidCard = async (item: any) => {
+        setLoadingEditPaidCardId(item.id);
+        try {
+            const transaction = await handleGetScheduledTransaction(item.id);
+            if (!transaction) {
+                Alert.alert('No encontrada', 'No se encontró la transacción registrada para esta cuota.');
+                return;
+            }
+            setEditPaidCardTransaction(transaction);
+            setEditPaidCardItem(item);
+        } catch (err: any) {
+            Alert.alert('Error', err?.message ?? 'No se pudo cargar la transacción registrada');
+        } finally {
+            setLoadingEditPaidCardId(null);
+        }
+    };
+
+    const handleConfirmEditPaidCard = async (id: string, payload: any) => {
+        const { error } = await handleEditPaidScheduled(id, payload);
+        if (error) {
+            Alert.alert('Error al guardar', error.message ?? String(error));
+            return;
+        }
+        setEditPaidCardItem(null);
+        setEditPaidCardTransaction(null);
+    };
+
+    /* ------------------------------------ */
     /* NAVEGACIÓN POR MES (pestaña Programadas) */
     /* ------------------------------------ */
 
@@ -505,10 +610,11 @@ export default function PlanningScreen() {
     );
 
     // Antes del return, junto a los otros helpers
-    function getInstallmentLabel(
-        item: any,
-        allScheduled: any[]
-    ): string | null {
+    // `repetition` es el número real y estable de la cuota (asignado en
+    // generateScheduledTransactions), no la posición en la lista — importa
+    // desde que existen cuotas "ya pagadas antes de Antbear" que corren el
+    // arranque de la numeración (ej. empieza en 10/20, no en 1/20).
+    function getInstallmentLabel(item: any): string | null {
         if (!item.planned_id) return null;
 
         // Periódica (sin fin): el total es un tope arbitrario (ver
@@ -516,21 +622,10 @@ export default function PlanningScreen() {
         // así que no tiene sentido mostrar "N/total".
         if (item.is_recurrent && item.ends == null) return null;
 
-        const siblings = allScheduled
-            .filter((s: any) => s.planned_id === item.planned_id)
-            .sort((a: any, b: any) =>
-                new Date(a.scheduled_date).getTime() -
-                new Date(b.scheduled_date).getTime()
-            );
-
-        const total = siblings.length;
+        const total = Number(item.ends) || 0;
         if (total <= 1) return null;
 
-        const index = siblings.findIndex(
-            (s: any) => s.id === item.id
-        );
-
-        return `${index + 1}/${total}`;
+        return `${item.repetition}/${total}`;
     }
 
     /* ------------------------------------ */
@@ -1048,10 +1143,7 @@ export default function PlanningScreen() {
                                                 />
                                                 {/* CUOTA X/Y */}
                                                 {(() => {
-                                                    const label = getInstallmentLabel(
-                                                        item,
-                                                        scheduledTransactions   // lista completa, no filtrada
-                                                    );
+                                                    const label = getInstallmentLabel(item);
                                                     return label ? (
                                                         <Text style={styles.schInstallment}>
                                                             {label}
@@ -1069,6 +1161,31 @@ export default function PlanningScreen() {
                                                 )}
 
                                             </View>
+
+                                            {item.status === 'paid' && (
+                                                <View style={styles.schActionsRow}>
+                                                    <TouchableOpacity
+                                                        style={styles.editSchBtn}
+                                                        onPress={() => handleOpenEditPaidCard(item)}
+                                                        disabled={loadingEditPaidCardId === item.id}
+                                                    >
+                                                        {loadingEditPaidCardId === item.id
+                                                            ? <ActivityIndicator color={colors.textSecondary} size="small" />
+                                                            : <><Pencil size={13} color={colors.textSecondary} /><Text style={styles.editSchBtnText}>Editar</Text></>
+                                                        }
+                                                    </TouchableOpacity>
+                                                    <TouchableOpacity
+                                                        style={styles.revertSchBtn}
+                                                        onPress={() => confirmRevertScheduled(item)}
+                                                        disabled={revertingScheduledId === item.id}
+                                                    >
+                                                        {revertingScheduledId === item.id
+                                                            ? <ActivityIndicator color={colors.error} size="small" />
+                                                            : <><RotateCcw size={13} color={colors.error} /><Text style={styles.revertSchBtnText}>Revertir</Text></>
+                                                        }
+                                                    </TouchableOpacity>
+                                                </View>
+                                            )}
 
                                         </Card>
                                     </TouchableOpacity>
@@ -1169,6 +1286,17 @@ export default function PlanningScreen() {
                 onConfirm={handleConfirmPaid}
             />
 
+            <MarkPaidModal
+                mode="edit"
+                visible={!!editPaidCardItem}
+                item={editPaidCardItem}
+                initialTransaction={editPaidCardTransaction}
+                accounts={accounts}
+                accountsLoading={accountsLoading}
+                onClose={() => { setEditPaidCardItem(null); setEditPaidCardTransaction(null); }}
+                onConfirm={handleConfirmEditPaidCard}
+            />
+
             {/* DETAIL */}
 
             <PlannedDetailSheet
@@ -1195,6 +1323,15 @@ export default function PlanningScreen() {
                 }}
                 onCancelScheduled={async (id) => {
                     return await handleCancelScheduled(id);
+                }}
+                onEditPaidScheduled={async (id, payload) => {
+                    return await handleEditPaidScheduled(id, payload);
+                }}
+                onRevertScheduled={async (id) => {
+                    return await handleRevertScheduled(id);
+                }}
+                onGetScheduledTransaction={async (id) => {
+                    return await handleGetScheduledTransaction(id);
                 }}
             />
 
@@ -1461,5 +1598,46 @@ const styles = StyleSheet.create({
         ...typography.bodySmall,
         color: colors.textMuted,
         fontWeight: '600',
+    },
+    schActionsRow: {
+        flexDirection: 'row',
+        gap: spacing.xs,
+        marginTop: spacing.sm,
+    },
+    editSchBtn: {
+        flex: 1,
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'center',
+        gap: spacing.xs,
+        height: 34,
+        borderRadius: radius.sm,
+        backgroundColor: colors.bgInput,
+        borderWidth: 1,
+        borderColor: colors.border,
+    },
+    editSchBtnText: {
+        ...typography.caption,
+        color: colors.textSecondary,
+        fontWeight: '700',
+        fontSize: 12,
+    },
+    revertSchBtn: {
+        flex: 1,
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'center',
+        gap: spacing.xs,
+        height: 34,
+        borderRadius: radius.sm,
+        backgroundColor: `${colors.error}0D`,
+        borderWidth: 1,
+        borderColor: `${colors.error}40`,
+    },
+    revertSchBtnText: {
+        ...typography.caption,
+        color: colors.error,
+        fontWeight: '700',
+        fontSize: 12,
     },
 });

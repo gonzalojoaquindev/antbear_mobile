@@ -10,6 +10,7 @@ interface AuthContextType {
   signIn: (email: string, password: string) => Promise<{ data: any; error: any }>;
   signUp: (email: string, password: string, fullName: string, countryId: string) => Promise<{ data: any; error: any }>;
   signOut: () => Promise<void>;
+  updateUser: (user: any) => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextType>({} as AuthContextType);
@@ -107,6 +108,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   };
 
+  // Actualiza el usuario en memoria y en almacenamiento local tras editar el
+  // perfil, para que no quede desincronizado hasta el próximo login.
+  const updateUser = async (nextUser: any) => {
+    await AsyncStorage.setItem('user', JSON.stringify(nextUser));
+    setUser(nextUser);
+  };
+
   const signOut = async () => {
     try {
       await AsyncStorage.removeItem('authToken');
@@ -120,7 +128,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   return (
-    <AuthContext.Provider value={{ user, session, loading, signIn, signUp, signOut }}>
+    <AuthContext.Provider value={{ user, session, loading, signIn, signUp, signOut, updateUser }}>
       {children}
     </AuthContext.Provider>
   );

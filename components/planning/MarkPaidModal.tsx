@@ -45,6 +45,11 @@ interface Props {
     accountsLoading?: boolean;
     onClose: () => void;
     onConfirm: (id: string, payload: { real_amount: number; real_date: string; notes: string; real_account_id?: string | null }) => Promise<void>;
+    mode?: 'create' | 'edit';
+    // Transacción real ya registrada para esta cuota, usada en modo 'edit'
+    // para precargar el formulario con los datos efectivamente pagados en
+    // vez de los datos planificados.
+    initialTransaction?: any | null;
 }
 
 
@@ -125,7 +130,8 @@ function AccountField({ value, placeholder, onPress, error }: { value: string; p
     );
 }
 
-export function MarkPaidModal({ visible, item, accounts, accountsLoading, onClose, onConfirm }: Props) {
+export function MarkPaidModal({ visible, item, accounts, accountsLoading, onClose, onConfirm, mode = 'create', initialTransaction }: Props) {
+    const isEdit = mode === 'edit';
     const plannedAmount = parseFloat(String(item?.amount ?? 0)) || 0;
     const [realAmount, setRealAmount] = useState('');
     const [realDate, setRealDate] = useState('');
@@ -149,6 +155,17 @@ export function MarkPaidModal({ visible, item, accounts, accountsLoading, onClos
 
     useEffect(() => {
         if (visible && item) {
+            if (isEdit && initialTransaction) {
+                const txAccountId = initialTransaction.origin_account_id ? String(initialTransaction.origin_account_id) : '';
+                setRealAmount(String(parseFloat(initialTransaction.amount) || 0));
+                setRealDate(new Date(initialTransaction.execution_date).toISOString().split('T')[0]);
+                setRealAccountId(txAccountId || (debitAccounts[0]?.id ? String(debitAccounts[0].id) : ''));
+                setNotes(initialTransaction.notes ?? '');
+                setAmountError('');
+                setAccountError('');
+                return;
+            }
+
             const plannedAccountId = item.origin_account_id ? String(item.origin_account_id) : '';
             const plannedAccountByName = item.origin_account_name
                 ? debitAccounts.find((a: any) => a.name === item.origin_account_name)?.id
@@ -160,7 +177,7 @@ export function MarkPaidModal({ visible, item, accounts, accountsLoading, onClos
             setAmountError('');
             setAccountError('');
         }
-    }, [visible, item?.id, accounts?.length]);
+    }, [visible, item?.id, accounts?.length, isEdit, initialTransaction]);
 
     if (!item) return null;
 
@@ -254,8 +271,8 @@ export function MarkPaidModal({ visible, item, accounts, accountsLoading, onClos
                             <CheckCircle size={20} color={colors.success} strokeWidth={2.5} />
                         </View>
                         <View style={{ flex: 1 }}>
-                            <Text style={s.headerTitle}>Registrar pago</Text>
-                            <Text style={s.headerSub}>Confirma los datos antes de guardar</Text>
+                            <Text style={s.headerTitle}>{isEdit ? 'Editar pago' : 'Registrar pago'}</Text>
+                            <Text style={s.headerSub}>{isEdit ? 'Actualiza los datos del pago registrado' : 'Confirma los datos antes de guardar'}</Text>
                         </View>
                         <TouchableOpacity onPress={onClose} style={s.closeBtn} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
                             <X size={20} color={colors.textMuted} />
@@ -415,7 +432,7 @@ export function MarkPaidModal({ visible, item, accounts, accountsLoading, onClos
                             ) : (
                                 <>
                                     <CheckCircle size={16} color="#fff" strokeWidth={2.5} />
-                                    <Text style={s.confirmText}>Registrar pago</Text>
+                                    <Text style={s.confirmText}>{isEdit ? 'Guardar cambios' : 'Registrar pago'}</Text>
                                 </>
                             )}
                         </TouchableOpacity>

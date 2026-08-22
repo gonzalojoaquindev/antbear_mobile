@@ -385,6 +385,8 @@ export async function initDB() {
     id TEXT PRIMARY KEY NOT NULL,
     user_id TEXT,
     category_id TEXT,
+    subcategory_id TEXT,
+    origin_account_id TEXT,
     period_year INTEGER NOT NULL,
     period_month INTEGER NOT NULL,
     amount REAL NOT NULL DEFAULT 0,
@@ -399,9 +401,85 @@ export async function initDB() {
   `);
   console.log('✅ Tabla budgets creada');
 
+  // Migración para instalaciones que ya tenían `budgets` sin estas columnas
+  // (no hay mecanismo de versionado de esquema todavía: se intenta agregar
+  // y se ignora el error si ya existen).
+  for (const column of ['subcategory_id TEXT', 'origin_account_id TEXT']) {
+    try {
+      await db.execAsync(`ALTER TABLE budgets ADD COLUMN ${column};`);
+    } catch (err) {
+      // "duplicate column name" es esperado si ya se había agregado antes.
+    }
+  }
+
+  // Cuotas ya pagadas antes de registrar la planificación en Antbear (ver
+  // generateScheduledTransactions): no generan scheduled_transactions ni
+  // afectan saldos, solo corren la numeración/fecha de la primera cuota
+  // real. Migración igual que budgets arriba, para instalaciones existentes.
+  try {
+    await db.execAsync(`ALTER TABLE planned_transactions ADD COLUMN already_paid_installments INTEGER DEFAULT 0;`);
+  } catch (err) {
+    // "duplicate column name" es esperado si ya se había agregado antes.
+  }
+
   await db.execAsync(`
     CREATE INDEX IF NOT EXISTS idx_budgets_user_period
     ON budgets(user_id, period_year, period_month);
+  `);
+
+  /* Tabla shared_budgets ------------------------------- */
+  await db.execAsync(`
+    CREATE TABLE IF NOT EXISTS shared_budgets(
+    id TEXT PRIMARY KEY NOT NULL,
+    owner_id TEXT,
+    name TEXT NOT NULL,
+    category_id TEXT,
+    subcategory_id TEXT,
+    origin_account_id TEXT,
+    period_year INTEGER NOT NULL,
+    period_month INTEGER NOT NULL,
+    target_amount REAL NOT NULL DEFAULT 0,
+    currency TEXT DEFAULT 'CLP',
+    notes TEXT,
+    sync_status TEXT,
+    sync_action TEXT,
+    created_at TEXT,
+    updated_at TEXT,
+    deleted_at TEXT,
+    FOREIGN KEY(category_id) REFERENCES categories(id)
+  );
+  `);
+  console.log('✅ Tabla shared_budgets creada');
+
+  await db.execAsync(`
+    CREATE INDEX IF NOT EXISTS idx_shared_budgets_period
+    ON shared_budgets(period_year, period_month);
+  `);
+
+  /* Tabla shared_budget_members ------------------------------- */
+  await db.execAsync(`
+    CREATE TABLE IF NOT EXISTS shared_budget_members(
+    id TEXT PRIMARY KEY NOT NULL,
+    shared_budget_id TEXT NOT NULL,
+    user_id TEXT NOT NULL,
+    user_name TEXT,
+    user_email TEXT,
+    expected_amount REAL,
+    status TEXT NOT NULL DEFAULT 'invited',
+    invited_by TEXT,
+    sync_status TEXT,
+    sync_action TEXT,
+    created_at TEXT,
+    updated_at TEXT,
+    deleted_at TEXT,
+    FOREIGN KEY(shared_budget_id) REFERENCES shared_budgets(id)
+  );
+  `);
+  console.log('✅ Tabla shared_budget_members creada');
+
+  await db.execAsync(`
+    CREATE INDEX IF NOT EXISTS idx_shared_budget_members_budget
+    ON shared_budget_members(shared_budget_id);
   `);
 
   await db.execAsync(`

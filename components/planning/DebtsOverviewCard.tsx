@@ -31,8 +31,11 @@ export function DebtsOverviewCard({ accounts, plannedProgress }: Props) {
     const bankLoans = plannedProgress
         .filter((p: any) => p.type_planned_code === BANK_LOAN_CODE)
         .map((p: any) => {
-            const total = Number(p.total_installments) || 0;
-            const paid = Number(p.paid_installments) || 0;
+            // `ends` es el total real de cuotas (incluye las pagadas antes de
+            // Antbear, que nunca generan scheduled_transactions); total_installments
+            // (COUNT de filas reales) las subestima en ese caso.
+            const total = Number(p.ends) || Number(p.total_installments) || 0;
+            const paid = Number(p.already_paid_installments ?? 0) + (Number(p.paid_installments) || 0);
             const remaining = Math.max(total - paid, 0) * (Number(p.amount) || 0);
             return { ...p, remaining };
         })

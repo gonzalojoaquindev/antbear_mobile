@@ -388,19 +388,6 @@ export function NewTransactionForm({ accounts, benefited, categories, subcategor
   const [showDestPicker, setShowDestPicker] = useState(false);
   const [showBenPicker, setShowBenPicker] = useState(false);
 
-  // Remote data
-  /*   const { subcategories } = useSubcategories(); */
-  /*  const [benefited, setBenefited] = useState<any[]>([]); */
-
-  /*   useEffect(() => {
-      supabase.from('benefited').select('*').order('name').then(({ data }) => {
-        const list = data || [];
-        setBenefited(list);
-        const self = list.find((b: any) => b.type === 'yo');
-        if (!initialValues && self) setBenefitedId(String(self.id));
-      });
-    }, [initialValues?.id]); */
-
   const debitAccounts = accounts.filter(isDebitAccount);
 
   useEffect(() => {

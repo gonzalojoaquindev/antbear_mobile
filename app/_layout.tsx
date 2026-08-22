@@ -48,6 +48,7 @@ export default function RootLayout() {
 } */
 
 import { useEffect, useRef, useState } from 'react';
+import { View, Text, ActivityIndicator, StyleSheet } from 'react-native';
 import { Stack, router } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
@@ -60,6 +61,21 @@ import { initializeMasterData } from '@/src/services/bootstrap/initializeMasterD
 import { db } from '@/src/database/db';
 import { useDrizzleStudio } from 'expo-drizzle-studio-plugin';
 import { requestNotificationPermissions } from '@/src/services/notifications/scheduledTransactionNotifications';
+import { colors, spacing, typography } from '@/src/constants/theme';
+
+function BootSplash() {
+    return (
+        <View style={splashStyles.root}>
+            <ActivityIndicator size="large" color={colors.primary} />
+            <Text style={splashStyles.text}>Preparando tus datos…</Text>
+        </View>
+    );
+}
+
+const splashStyles = StyleSheet.create({
+    root: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.bg, gap: spacing.md },
+    text: { ...typography.body, color: colors.textMuted },
+});
 
 function RootNavigator() {
   useDrizzleStudio(db);
@@ -131,7 +147,7 @@ function AppBootstrap() {
     synchronizePending();
   }, [isInternetReachable, ready]);
 
-  if (!ready) return null;
+  if (!ready) return <BootSplash />;
 
   return <RootNavigator />;
 }

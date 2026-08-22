@@ -18,6 +18,11 @@ export interface BudgetWithProgress {
     category_name: string | null;
     category_icon: string | null;
     category_color: string | null;
+    subcategory_id: string | null;
+    subcategory_name: string | null;
+    subcategory_icon: string | null;
+    origin_account_id: string | null;
+    origin_account_name: string | null;
     period_year: number;
     period_month: number;
     amount: number;
@@ -58,34 +63,33 @@ export function useLocalBudgets(period: AccountingPeriod, periodYear: number, pe
                 return;
             }
 
-            const [rows, spentRows] = await Promise.all([
-                BudgetsRepository.getAllByPeriod(user.id, periodYear, periodMonth),
-                BudgetsRepository.getSpentByCategoriesInPeriod(
-                    user.id,
-                    period.start.toISOString(),
-                    period.end.toISOString()
-                ),
-            ]);
+            const rows = await BudgetsRepository.getAllByPeriod(user.id, periodYear, periodMonth) as any[];
 
-            const spentByCategory = new Map<string, number>();
-            (spentRows as any[]).forEach((row) => {
-                spentByCategory.set(row.category_id, Number(row.spent ?? 0));
-            });
+            // Cada presupuesto puede calzar por una regla distinta
+            // (subcategoría vs. categoría, con o sin cuenta de origen), así
+            // que el gasto se calcula uno por uno en vez de con una sola
+            // consulta agregada para todos.
+            const withProgress: BudgetWithProgress[] = await Promise.all(
+                rows.map(async (b) => {
+                    const amount = Number(b.amount ?? 0);
+                    const spent = await BudgetsRepository.getSpentForBudget(
+                        user.id,
+                        { category_id: b.category_id, subcategory_id: b.subcategory_id, origin_account_id: b.origin_account_id },
+                        period.start.toISOString(),
+                        period.end.toISOString()
+                    );
+                    const percentUsed = amount > 0 ? Math.round((spent / amount) * 1000) / 10 : 0;
 
-            const withProgress: BudgetWithProgress[] = (rows as any[]).map((b) => {
-                const amount = Number(b.amount ?? 0);
-                const spent = spentByCategory.get(b.category_id) ?? 0;
-                const percentUsed = amount > 0 ? Math.round((spent / amount) * 1000) / 10 : 0;
-
-                return {
-                    ...b,
-                    amount,
-                    spent,
-                    remaining: amount - spent,
-                    percentUsed,
-                    status: resolveStatus(percentUsed),
-                };
-            });
+                    return {
+                        ...b,
+                        amount,
+                        spent,
+                        remaining: amount - spent,
+                        percentUsed,
+                        status: resolveStatus(percentUsed),
+                    };
+                })
+            );
 
             setBudgets(withProgress);
 
@@ -124,7 +128,7 @@ export function useLocalBudgets(period: AccountingPeriod, periodYear: number, pe
         synchronizePending();
     }, [isInternetReachable, user?.id, fetchBudgets]);
 
-    const createBudget = async (payload: { category_id: string; amount: number; notes?: string }) => {
+    const createBudget = async (payload: { category_id: string; subcategory_id?: string; origin_account_id?: string; amount: number; notes?: string }) => {
         if (!user?.id) {
             return { data: null, error: { message: 'Usuario no autenticado' } };
         }
@@ -150,7 +154,7 @@ export function useLocalBudgets(period: AccountingPeriod, periodYear: number, pe
         }
     };
 
-    const updateBudget = async (id: string, payload: { category_id: string; amount: number; notes?: string }) => {
+    const updateBudget = async (id: string, payload: { category_id: string; subcategory_id?: string; origin_account_id?: string; amount: number; notes?: string }) => {
         try {
             await BudgetsRepository.update(id, {
                 ...payload,

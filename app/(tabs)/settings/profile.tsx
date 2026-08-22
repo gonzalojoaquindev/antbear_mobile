@@ -4,7 +4,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import { ArrowLeft, User, Mail, Phone, Save, Camera, CalendarRange } from 'lucide-react-native';
 import { useAuth } from '../../../src/context/AuthContext';
-import { supabase } from '../../../lib/supabase';
+import { API_URL } from '../../../src/config/apiConfig';
 import { Input } from '../../../components/ui/Input';
 import { DateField } from '../../../components/ui/DateField';
 import { Button } from '../../../components/ui/Button';
@@ -13,13 +13,12 @@ import { useAccountingPeriodSettings } from '../../../src/hooks/local/useAccount
 import { getAccountingPeriod } from '../../../src/utils/accountingPeriod';
 
 export default function ProfileScreen() {
-  const { user } = useAuth();
-  const meta = user?.user_metadata || {};
-  const initials = ((meta.full_name as string) || 'U').split(' ').map((n: string) => n[0]).slice(0, 2).join('').toUpperCase();
+  const { user, session, updateUser } = useAuth();
+  const initials = ((user?.name as string) || 'U').split(' ').map((n: string) => n[0]).slice(0, 2).join('').toUpperCase();
 
-  const [fullName, setFullName] = useState((meta.full_name as string) || '');
-  const [phone, setPhone] = useState((meta.phone as string) || '');
-  const [birthday, setBirthday] = useState((meta.birthday as string) || '');
+  const [fullName, setFullName] = useState((user?.name as string) || '');
+  const [phone, setPhone] = useState((user?.phone as string) || '');
+  const [birthday, setBirthday] = useState((user?.birthday as string) || '');
   const [loading, setLoading] = useState(false);
   const [success, setSuccess] = useState(false);
   const [currentPassword, setCurrentPassword] = useState('');
@@ -34,20 +33,58 @@ export default function ProfileScreen() {
   const handleSaveProfile = async () => {
     if (!fullName.trim()) { Alert.alert('Error', 'El nombre es requerido'); return; }
     setLoading(true);
-    const { error } = await supabase.auth.updateUser({ data: { full_name: fullName.trim(), phone: phone.trim(), birthday: birthday.trim() } });
-    setLoading(false);
-    if (error) Alert.alert('Error', error.message);
-    else { setSuccess(true); setTimeout(() => setSuccess(false), 2000); }
+    try {
+      const response = await fetch(`${API_URL}/auth/profile`, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${session}`,
+        },
+        body: JSON.stringify({ name: fullName.trim(), phone: phone.trim(), birthday: birthday.trim() || null }),
+      });
+      const data = await response.json();
+      if (!response.ok) {
+        Alert.alert('Error', data.message || 'No se pudo guardar el perfil');
+        return;
+      }
+      await updateUser(data.user);
+      setSuccess(true);
+      setTimeout(() => setSuccess(false), 2000);
+    } catch (err: any) {
+      Alert.alert('Error', err?.message || 'Error de conexión');
+    } finally {
+      setLoading(false);
+    }
   };
 
   const handleChangePassword = async () => {
+    if (!currentPassword) { Alert.alert('Error', 'Ingresa tu contraseña actual'); return; }
     if (!newPassword || newPassword.length < 6) { Alert.alert('Error', 'La contraseña debe tener al menos 6 caracteres'); return; }
     if (newPassword !== confirmPassword) { Alert.alert('Error', 'Las contraseñas no coinciden'); return; }
     setPwdLoading(true);
-    const { error } = await supabase.auth.updateUser({ password: newPassword });
-    setPwdLoading(false);
-    if (error) Alert.alert('Error', error.message);
-    else { Alert.alert('Listo', 'Contraseña actualizada'); setCurrentPassword(''); setNewPassword(''); setConfirmPassword(''); }
+    try {
+      const response = await fetch(`${API_URL}/auth/password`, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${session}`,
+        },
+        body: JSON.stringify({ currentPassword, newPassword }),
+      });
+      const data = await response.json();
+      if (!response.ok) {
+        Alert.alert('Error', data.message || 'No se pudo cambiar la contraseña');
+        return;
+      }
+      Alert.alert('Listo', 'Contraseña actualizada');
+      setCurrentPassword('');
+      setNewPassword('');
+      setConfirmPassword('');
+    } catch (err: any) {
+      Alert.alert('Error', err?.message || 'Error de conexión');
+    } finally {
+      setPwdLoading(false);
+    }
   };
 
   return (
@@ -130,6 +167,7 @@ export default function ProfileScreen() {
           {/* Cambiar contraseña */}
           <View style={styles.section}>
             <Text style={styles.sectionTitle}>Cambiar contraseña</Text>
+            <Input label="Contraseña actual" value={currentPassword} onChangeText={setCurrentPassword} placeholder="Tu contraseña actual" secureTextEntry />
             <Input label="Nueva contraseña" value={newPassword} onChangeText={setNewPassword} placeholder="Mín. 6 caracteres" secureTextEntry />
             <Input label="Confirmar contraseña" value={confirmPassword} onChangeText={setConfirmPassword} placeholder="Repite la nueva contraseña" secureTextEntry />
             <Button title="Actualizar contraseña" onPress={handleChangePassword} loading={pwdLoading} variant="secondary" />

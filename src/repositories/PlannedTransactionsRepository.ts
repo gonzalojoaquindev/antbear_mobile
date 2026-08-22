@@ -29,6 +29,7 @@ export class PlannedTransactionsRepository {
         total_amount?: number;
         amount?: number;
         pac?: number;
+        already_paid_installments?: number;
     }) {
 
         const id = Crypto.randomUUID();
@@ -66,6 +67,8 @@ export class PlannedTransactionsRepository {
             pac,
             execution_date,
 
+            already_paid_installments,
+
             sync_status,
             sync_action,
             created_at,
@@ -81,6 +84,7 @@ export class PlannedTransactionsRepository {
             ?, ?, ?,
             ?, ?, ?,
             ?, ?, ?,
+            ?,
             ?, ?, ?,
             ?
         )
@@ -116,6 +120,8 @@ export class PlannedTransactionsRepository {
                 data.total_amount ?? 0,
                 data.pac ? 1 : 0,
                 data.execution_date ?? null,
+
+                data.already_paid_installments ?? 0,
 
                 'pending',
                 'create',
@@ -264,6 +270,7 @@ ORDER BY pt.created_at DESC
             amount?: number;
             pac?: number;
             currency_id?: string;
+            already_paid_installments?: number;
         }
     ) {
 
@@ -291,6 +298,7 @@ ORDER BY pt.created_at DESC
             amount = ?,
             pac = ?,
             currency_id = ?,
+            already_paid_installments = ?,
             sync_status = ?,
             sync_action = ?,
             updated_at = ?
@@ -322,6 +330,7 @@ ORDER BY pt.created_at DESC
                 data.pac ? 1 : 0,
 
                 data.currency_id ?? "CLP",
+                data.already_paid_installments ?? 0,
 
                 "pending",
                 "update",
