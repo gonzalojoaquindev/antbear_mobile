@@ -312,6 +312,7 @@ export async function initDB() {
     executed INTEGER DEFAULT 0,
     execution_date TEXT,
     status TEXT DEFAULT 'pending',
+    settled_transaction_id TEXT,
 
     sync_status TEXT,
     sync_action TEXT,
@@ -323,6 +324,14 @@ export async function initDB() {
 
   `);
 
+  // Migración para instalaciones que ya tenían `scheduled_transactions` sin
+  // esta columna (soporta "pago total de cuotas restantes" — ver
+  // payOffRemainingInstallments). Mismo patrón que budgets/planned_transactions.
+  try {
+    await db.execAsync(`ALTER TABLE scheduled_transactions ADD COLUMN settled_transaction_id TEXT;`);
+  } catch (err) {
+    // "duplicate column name" es esperado si ya se había agregado antes.
+  }
 
   await db.execAsync(`
     CREATE INDEX IF NOT EXISTS idx_scheduled_transactions_status
@@ -540,6 +549,58 @@ LEFT JOIN transactions t
     ON t.scheduled_id = st.id;
     `);
 
+  /* Tabla bank_connections ------------------------------- */
+  await db.execAsync(`
+    CREATE TABLE IF NOT EXISTS bank_connections(
+    id TEXT PRIMARY KEY NOT NULL,
+    user_id TEXT,
+    personal_account_id TEXT,
+    institution_code TEXT,
+    fintoc_account_id TEXT,
+    account_name TEXT,
+    account_number TEXT,
+    account_type TEXT,
+    status TEXT DEFAULT 'active',
+    last_synced_at TEXT,
+    sync_status TEXT,
+    sync_action TEXT,
+    created_at TEXT,
+    updated_at TEXT,
+    deleted_at TEXT
+  );
+  `);
+  console.log('✅ Tabla bank_connections creada');
+
+  /* Tabla imported_movements ------------------------------- */
+  await db.execAsync(`
+    CREATE TABLE IF NOT EXISTS imported_movements(
+    id TEXT PRIMARY KEY NOT NULL,
+    bank_connection_id TEXT NOT NULL,
+    user_id TEXT,
+    fintoc_movement_id TEXT,
+    amount REAL,
+    currency TEXT DEFAULT 'CLP',
+    description TEXT,
+    movement_type TEXT,
+    transaction_date TEXT,
+    fintoc_status TEXT,
+    match_status TEXT DEFAULT 'unmatched',
+    matched_scheduled_id TEXT,
+    created_transaction_id TEXT,
+    sync_status TEXT,
+    sync_action TEXT,
+    created_at TEXT,
+    updated_at TEXT,
+    deleted_at TEXT,
+    FOREIGN KEY(bank_connection_id) REFERENCES bank_connections(id)
+  );
+  `);
+  console.log('✅ Tabla imported_movements creada');
+
+  await db.execAsync(`
+    CREATE INDEX IF NOT EXISTS idx_imported_movements_match_status
+    ON imported_movements(match_status);
+  `);
 
   /*  await db.execAsync(`
      CREATE INDEX IF NOT EXISTS idx_transactions_origin_account

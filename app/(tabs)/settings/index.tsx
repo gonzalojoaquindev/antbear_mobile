@@ -4,9 +4,10 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import {
   User, Coins, Tag, Users, Building2,
-  ChevronRight, LogOut, Wallet, PiggyBank,
+  ChevronRight, LogOut, Wallet, PiggyBank, Landmark, Inbox,
 } from 'lucide-react-native';
 import { useAuth } from '../../../src/context/AuthContext';
+import { useLocalImportedMovements } from '../../../src/hooks/local/useLocalImportedMovements';
 import { colors, spacing, typography, radius } from '../../../src/constants/theme';
 
 const MENU_ITEMS = [
@@ -15,6 +16,7 @@ const MENU_ITEMS = [
     items: [
       { icon: User, label: 'Información personal', route: '/(tabs)/settings/profile', color: colors.primary },
       { icon: Wallet, label: 'Mis cuentas', route: '/(tabs)/settings/accounts', color: colors.info },
+      { icon: Landmark, label: 'Bancos', route: '/(tabs)/settings/bank-connections', color: colors.info },
     ],
   },
   {
@@ -23,6 +25,7 @@ const MENU_ITEMS = [
       { icon: Coins, label: 'Monedas', route: '/(tabs)/settings/currencies', color: colors.warning },
       { icon: Tag, label: 'Categorías y subcategorías', route: '/(tabs)/settings/categories', color: colors.success },
       { icon: PiggyBank, label: 'Presupuestos', route: '/(tabs)/settings/budgets', color: colors.success },
+      { icon: Inbox, label: 'Movimientos por revisar', route: '/(tabs)/settings/imported-movements', color: colors.warning },
     ],
   },
   {
@@ -36,6 +39,7 @@ const MENU_ITEMS = [
 
 export default function SettingsScreen() {
   const { user, signOut } = useAuth();
+  const { movements: pendingMovements } = useLocalImportedMovements();
   const fullName = (user?.user_metadata?.full_name as string) || 'Usuario';
   const email = user?.email || '';
   const initials = fullName.split(' ').map((n: string) => n[0]).slice(0, 2).join('').toUpperCase();
@@ -74,6 +78,8 @@ export default function SettingsScreen() {
               {section.items.map((item, idx) => {
                 const Icon = item.icon;
                 const isLast = idx === section.items.length - 1;
+                const isImportedMovements = item.route === '/(tabs)/settings/imported-movements';
+                const pendingCount = isImportedMovements ? pendingMovements.length : 0;
                 return (
                   <TouchableOpacity
                     key={item.label}
@@ -85,6 +91,11 @@ export default function SettingsScreen() {
                       <Icon size={18} color={item.color} />
                     </View>
                     <Text style={styles.menuLabel}>{item.label}</Text>
+                    {pendingCount > 0 && (
+                      <View style={styles.menuBadge}>
+                        <Text style={styles.menuBadgeText}>{pendingCount}</Text>
+                      </View>
+                    )}
                     <ChevronRight size={16} color={colors.textMuted} />
                   </TouchableOpacity>
                 );
@@ -133,6 +144,11 @@ const styles = StyleSheet.create({
   menuItemBorder: { borderBottomWidth: 1, borderBottomColor: colors.border },
   menuIconBg: { width: 36, height: 36, borderRadius: 10, alignItems: 'center', justifyContent: 'center', marginRight: spacing.md },
   menuLabel: { ...typography.body, color: colors.textPrimary, flex: 1 },
+  menuBadge: {
+    minWidth: 20, height: 20, borderRadius: 10, backgroundColor: colors.warning,
+    alignItems: 'center', justifyContent: 'center', paddingHorizontal: 5, marginRight: spacing.xs,
+  },
+  menuBadgeText: { fontSize: 11, fontWeight: '700', color: '#fff' },
   signOutBtn: {
     flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: spacing.sm,
     backgroundColor: `${colors.error}12`, borderRadius: radius.lg, borderWidth: 1,

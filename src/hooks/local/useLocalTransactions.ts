@@ -201,7 +201,11 @@ export function useLocalTransactions(
             }
 
             console.log('Creando transacción con payload: ', payload);
-            const id = Crypto.randomUUID();
+            // payload.id: permite que el caller (ej. confirmar un movimiento
+            // importado de la bandeja de Fintoc) conozca el id de antemano
+            // para vincularlo sin depender del shape de retorno. Ningún otro
+            // caller pasa este campo hoy, así que no cambia nada existente.
+            const id = payload.id || Crypto.randomUUID();
             const amount = Number(payload.amount) || 0;
 
             await db.execAsync('BEGIN');
@@ -507,7 +511,11 @@ export function useLocalTransactions(
                 }
             }
 
-            return { data: true, error: null };
+            // transactionId: para que el llamador (planning.tsx) sepa qué
+            // transacción se revirtió y pueda encontrar TODAS las cuotas que
+            // apuntaban a ella (settled_transaction_id) en el caso de un
+            // "pago total" que cubría varias — no solo la que se le pasó.
+            return { data: true, error: null, transactionId: existing.id };
 
         } catch (err) {
             console.error('❌ Error revirtiendo transacción', err);

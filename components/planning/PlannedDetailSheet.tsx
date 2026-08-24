@@ -120,6 +120,7 @@ interface Props {
     onEditPaidScheduled?: (id: string, payload: any) => Promise<any>;
     onRevertScheduled?: (id: string) => Promise<any>;
     onGetScheduledTransaction?: (id: string) => Promise<any>;
+    onPayoffRemaining?: (scheduledIds: string[], payload: any) => Promise<any>;
     accounts?: any[];
     accountsLoading?: boolean;
     plannedTransactionTypes?: any[];
@@ -130,7 +131,7 @@ export function PlannedDetailSheet({
     visible, item, scheduledItems, onClose,
     onUpdate, onDelete, onUpdateScheduled, onCancelScheduled, accounts,
     accountsLoading, plannedTransactionTypes = [],
-    onEditPaidScheduled, onRevertScheduled, onGetScheduledTransaction,
+    onEditPaidScheduled, onRevertScheduled, onGetScheduledTransaction, onPayoffRemaining,
 }: Props) {
     const slideAnim = useRef(new Animated.Value(SCREEN_H)).current;
 
@@ -160,6 +161,9 @@ export function PlannedDetailSheet({
     const [editPaidTransaction, setEditPaidTransaction] = useState<any>(null);
     const [loadingEditPaid, setLoadingEditPaid] = useState(false);
     const [revertingId, setRevertingId] = useState<string | null>(null);
+
+    /* ── pago total de cuotas restantes ──────────────────────────── */
+    const [showPayoffModal, setShowPayoffModal] = useState(false);
 
     /* ── animation ───────────────────────────────────────────────── */
     useEffect(() => {
@@ -226,6 +230,27 @@ export function PlannedDetailSheet({
     // La recurrencia periódica (sin fin) no tiene un total real de cuotas
     // (ver generateScheduledTransactions), así que no se numeran.
     const showInstallmentIndex = !(item.is_recurrent && item.ends == null) && Number(item.ends ?? 0) > 1;
+
+    // Pago total de cuotas restantes: solo tiene sentido con más de una
+    // pendiente (para 1 sola ya está "Marcar pagada" en esa misma fila).
+    const pendingScheduledItems = sortedScheduledItems.filter((s: any) => s.status === 'pending');
+    const remainingTotal = pendingScheduledItems.reduce((sum: number, s: any) => sum + (parseFloat(s.amount) || 0), 0);
+    const payoffItem = pendingScheduledItems.length > 1
+        ? {
+            id: 'payoff',
+            scheduled_date: new Date().toISOString(),
+            status: 'pending',
+            amount: remainingTotal,
+            origin_account_id: item.origin_account_id ?? null,
+            origin_account_name: item.origin_account_name,
+            title: item.title,
+            notes: '',
+            benefited_id: item.benefited_id,
+            subcategory_id: item.subcategory_id,
+            category_id: item.category_id,
+            type_transaction_id: item.type_transaction_id,
+        }
+        : null;
 
     // Progreso de la planificación recurrente con fin definido (ends),
     // incluyendo las cuotas ya pagadas antes de Antbear.
@@ -375,6 +400,14 @@ export function PlannedDetailSheet({
             ]
         );
     };
+    const handleConfirmPayoff = async (_ignoredId: string, payload: any) => {
+        if (!onPayoffRemaining) return;
+        const { error } = await onPayoffRemaining(pendingScheduledItems.map((s: any) => s.id), payload);
+        if (error) {
+            Alert.alert('Error al registrar el pago', error.message ?? String(error));
+        }
+    };
+
     console.log('PlannedDetailSheet item:', JSON.stringify(item, null, 2));
 
     return (
@@ -633,13 +666,44 @@ export function PlannedDetailSheet({
                         {/* ── Scheduled transactions list ───────────────────── */}
                         <SectionDiv label={`CUOTAS PROGRAMADAS (${totalScheduled})`} />
 
+                        {payoffItem && (
+                            <TouchableOpacity style={s.payoffBtn} onPress={() => setShowPayoffModal(true)}>
+                                <CheckCircle size={15} color="#fff" />
+                                <Text style={s.payoffBtnText}>
+                                    Pagar total restante ({pendingScheduledItems.length} cuotas) · {formatCurrency(remainingTotal)}
+                                </Text>
+                            </TouchableOpacity>
+                        )}
+
                         {sortedScheduledItems.length === 0 ? (
                             <View style={s.emptyScheduled}>
                                 <Calendar size={28} color={colors.textMuted} />
                                 <Text style={s.emptyText}>No hay cuotas programadas</Text>
                             </View>
                         ) : (
-                            sortedScheduledItems.map((sch: any) => {
+                            (() => {
+                                // Cuotas cubiertas por un "pago total" comparten
+                                // settled_transaction_id — se colapsan en una
+                                // sola BulkPaidCard en vez de N filas repetidas.
+                                const renderedPayoffGroups = new Set<string>();
+
+                                return sortedScheduledItems.map((sch: any) => {
+                                    if (sch.settled_transaction_id) {
+                                        if (renderedPayoffGroups.has(sch.settled_transaction_id)) return null;
+                                        renderedPayoffGroups.add(sch.settled_transaction_id);
+                                        const group = sortedScheduledItems.filter(
+                                            (s: any) => s.settled_transaction_id === sch.settled_transaction_id
+                                        );
+                                        return (
+                                            <BulkPaidCard
+                                                key={sch.settled_transaction_id}
+                                                group={group}
+                                                reverting={revertingId === sch.id}
+                                                onRevert={() => handleRevertScheduled(sch)}
+                                            />
+                                        );
+                                    }
+
                                 const sc = STATUS_COLOR[sch.status] ?? colors.textMuted;
                                 const sl = STATUS_LABEL[sch.status] ?? sch.status;
                                 const si = STATUS_ICON[sch.status] ?? null;
@@ -738,7 +802,8 @@ export function PlannedDetailSheet({
                                         </View>
                                     </View>
                                 );
-                            })
+                                });
+                            })()
                         )}
 
 
@@ -767,7 +832,67 @@ export function PlannedDetailSheet({
                 onClose={() => { setEditPaidItem(null); setEditPaidTransaction(null); }}
                 onConfirm={handleConfirmEditPaid}
             />
+
+            <MarkPaidModal
+                accounts={accounts}
+                accountsLoading={accountsLoading}
+
+                visible={showPayoffModal && !!payoffItem}
+                item={payoffItem}
+                onClose={() => setShowPayoffModal(false)}
+                onConfirm={handleConfirmPayoff}
+            />
         </Modal>
+    );
+}
+
+/* ── Tarjeta de "pago total de cuotas restantes" ─────────────────── */
+function BulkPaidCard({ group, reverting, onRevert }: { group: any[]; reverting: boolean; onRevert: () => void }) {
+    const total = group.reduce((sum, s) => sum + (parseFloat(s.amount) || 0), 0);
+    const paymentDate = group[0]?.execution_date;
+    const first = group[0];
+    const last = group[group.length - 1];
+    const rangeLabel = first?.repetition && last?.repetition && first.repetition !== last.repetition
+        ? `Cuotas ${first.repetition}-${last.repetition}`
+        : `${group.length} cuota${group.length === 1 ? '' : 's'}`;
+
+    return (
+        <View style={s.schCard}>
+            <View style={[s.schAccent, { backgroundColor: colors.success }]} />
+            <View style={s.schBody}>
+                <View style={s.schTop}>
+                    <View style={{ flex: 1 }}>
+                        <View style={s.metaItem}>
+                            <CheckCircle size={12} color={colors.success} />
+                            <Text style={s.schDate}>Pago total · {rangeLabel}</Text>
+                        </View>
+                        <Text style={[s.schAmount, { color: colors.success }]}>{formatCurrency(total)}</Text>
+                    </View>
+                    <View style={s.schRight}>
+                        <View style={[s.statusPill, { backgroundColor: `${colors.success}18`, borderColor: `${colors.success}40` }]}>
+                            <CheckCircle size={13} color={colors.success} />
+                            <Text style={[s.statusText, { color: colors.success }]}>Pagada</Text>
+                        </View>
+                    </View>
+                </View>
+
+                {!!paymentDate && (
+                    <View style={s.timingRow}>
+                        <Calendar size={11} color={colors.textMuted} />
+                        <Text style={[s.timingText, { color: colors.textMuted }]}>Pagado el {formatDate(paymentDate)}</Text>
+                    </View>
+                )}
+
+                <View style={s.schActions}>
+                    <TouchableOpacity style={s.revertBtn} onPress={onRevert} disabled={reverting}>
+                        {reverting
+                            ? <ActivityIndicator color={colors.error} size="small" />
+                            : <><RotateCcw size={13} color={colors.error} /><Text style={s.revertBtnText}>Revertir pago total</Text></>
+                        }
+                    </TouchableOpacity>
+                </View>
+            </View>
+        </View>
     );
 }
 
@@ -870,6 +995,14 @@ const s = StyleSheet.create({
         flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: spacing.xs,
     },
     saveText: { ...typography.body, color: '#fff', fontWeight: '700' },
+
+    // Pago total de cuotas restantes
+    payoffBtn: {
+        flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: spacing.xs,
+        height: 44, borderRadius: radius.md, backgroundColor: colors.success,
+        marginBottom: spacing.md,
+    },
+    payoffBtnText: { ...typography.body, color: '#fff', fontWeight: '700', fontSize: 13 },
 
     // Scheduled cards
     schCard: {

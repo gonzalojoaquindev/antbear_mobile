@@ -50,6 +50,10 @@ interface Props {
     // para precargar el formulario con los datos efectivamente pagados en
     // vez de los datos planificados.
     initialTransaction?: any | null;
+    // En modo 'create', reemplaza el default de "hoy" para la fecha real —
+    // usado al confirmar un movimiento importado desde el banco, donde la
+    // fecha real ya se conoce (la del movimiento) y no es necesariamente hoy.
+    prefillRealDate?: string;
 }
 
 
@@ -130,7 +134,7 @@ function AccountField({ value, placeholder, onPress, error }: { value: string; p
     );
 }
 
-export function MarkPaidModal({ visible, item, accounts, accountsLoading, onClose, onConfirm, mode = 'create', initialTransaction }: Props) {
+export function MarkPaidModal({ visible, item, accounts, accountsLoading, onClose, onConfirm, mode = 'create', initialTransaction, prefillRealDate }: Props) {
     const isEdit = mode === 'edit';
     const plannedAmount = parseFloat(String(item?.amount ?? 0)) || 0;
     const [realAmount, setRealAmount] = useState('');
@@ -171,13 +175,13 @@ export function MarkPaidModal({ visible, item, accounts, accountsLoading, onClos
                 ? debitAccounts.find((a: any) => a.name === item.origin_account_name)?.id
                 : '';
             setRealAmount(String(plannedAmount));
-            setRealDate(new Date().toISOString().split('T')[0]);
+            setRealDate(prefillRealDate ? prefillRealDate.split('T')[0] : new Date().toISOString().split('T')[0]);
             setRealAccountId(plannedAccountId || (plannedAccountByName ? String(plannedAccountByName) : '') || (debitAccounts[0]?.id ? String(debitAccounts[0].id) : ''));
             setNotes(item.notes ?? '');
             setAmountError('');
             setAccountError('');
         }
-    }, [visible, item?.id, accounts?.length, isEdit, initialTransaction]);
+    }, [visible, item?.id, accounts?.length, isEdit, initialTransaction, prefillRealDate]);
 
     if (!item) return null;
 

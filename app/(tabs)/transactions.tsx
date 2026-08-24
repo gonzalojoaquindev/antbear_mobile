@@ -1,8 +1,10 @@
 import React, { useState } from 'react';
 import { View, Text, StyleSheet, FlatList, TouchableOpacity, RefreshControl, Alert } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Plus, ArrowDownLeft, ArrowUpRight, ArrowRightLeft } from 'lucide-react-native';
+import { router } from 'expo-router';
+import { Plus, ArrowDownLeft, ArrowUpRight, ArrowRightLeft, Inbox, ChevronRight } from 'lucide-react-native';
 import { useLocalTransactions } from '@/src/hooks/local/useLocalTransactions';
+import { useLocalImportedMovements } from '@/src/hooks/local/useLocalImportedMovements';
 import { useLocalAccounts } from '../../src/hooks/local/useLocalAccounts';
 import { useLocalCategories } from '../../src/hooks/local/useLocalCategories';
 import { useLocalBenefited } from '@/src/hooks/local/useLocalBenefited';
@@ -24,6 +26,7 @@ export default function TransactionsScreen() {
   const [showNewTx, setShowNewTx] = useState(false);
   const [selectedTx, setSelectedTx] = useState<any>(null);
   const [refreshing, setRefreshing] = useState(false);
+  const { movements: pendingMovements } = useLocalImportedMovements();
 
   // Y el estado del filtro pasa a ser id:
   const [filterType, setFilterType] = useState('');
@@ -96,6 +99,20 @@ export default function TransactionsScreen() {
           <Text style={styles.summaryLabel}>Neto</Text>
         </View>
       </View>
+
+      {pendingMovements.length > 0 && (
+        <TouchableOpacity
+          style={styles.reviewBanner}
+          onPress={() => router.push('/(tabs)/settings/imported-movements')}
+          activeOpacity={0.85}
+        >
+          <Inbox size={16} color={colors.warning} />
+          <Text style={styles.reviewBannerText}>
+            {pendingMovements.length} movimiento{pendingMovements.length === 1 ? '' : 's'} de tu banco por revisar
+          </Text>
+          <ChevronRight size={16} color={colors.warning} />
+        </TouchableOpacity>
+      )}
 
       <FlatList
         horizontal
@@ -189,6 +206,13 @@ const styles = StyleSheet.create({
   summaryDivider: { width: 1, backgroundColor: colors.border },
   summaryValue: { ...typography.h4, fontSize: 14 },
   summaryLabel: { ...typography.caption, color: colors.textMuted },
+  reviewBanner: {
+    flexDirection: 'row', alignItems: 'center', gap: spacing.sm,
+    marginHorizontal: spacing.lg, marginBottom: spacing.sm, padding: spacing.sm + 2,
+    borderRadius: radius.md, backgroundColor: `${colors.warning}15`,
+    borderWidth: 1, borderColor: `${colors.warning}40`,
+  },
+  reviewBannerText: { ...typography.caption, color: colors.warning, fontWeight: '600', flex: 1 },
   filtersRow: {
     paddingHorizontal: spacing.lg,
     paddingBottom: spacing.sm,

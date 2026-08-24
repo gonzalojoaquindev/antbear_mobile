@@ -193,6 +193,47 @@ ORDER BY st.created_at DESC
         return rows;
     }
 
+    static async getById(id: string) {
+        const rows = await db.getAllAsync(
+            `
+        SELECT
+  st.*,
+  pt.category_id,
+  pt.subcategory_id,
+  pt.benefited_id,
+  pt.origin_account_id,
+  pt.destination_account_id,
+  pt.type_transaction_id,
+  pt.type_planned_transaction_id,
+  pt.currency_id,
+  pt.amount,
+  pt.title,
+  pt.notes,
+
+  c.name  AS category_name,
+  c.icon AS category_icon,
+  sc.name AS subcategory_name,
+  sc.icon AS subcategory_icon,
+  oa.name AS origin_account_name,
+  da.name AS destination_account_name,
+  b.name  AS benefited_name
+
+FROM scheduled_transactions st
+LEFT JOIN planned_transactions pt  ON st.planned_id       = pt.id
+LEFT JOIN categories           c   ON pt.category_id      = c.id
+LEFT JOIN subcategories        sc  ON pt.subcategory_id   = sc.id
+LEFT JOIN personal_accounts             oa  ON pt.origin_account_id      = oa.id
+LEFT JOIN personal_accounts             da  ON pt.destination_account_id = da.id
+LEFT JOIN benefited            b   ON pt.benefited_id     = b.id
+
+WHERE st.id = ?
+        `,
+            [id]
+        );
+
+        return (rows[0] as any) ?? null;
+    }
+
     static async getByPlannedId(plannedId: string) {
         const rows = await db.getAllAsync(
             `
@@ -347,6 +388,50 @@ ORDER BY st.created_at DESC
         );
 
 
+    }
+
+    // "Pago total de cuotas restantes": una sola transacción real cubre N
+    // cuotas. Todas (incluida la "primaria", que además queda linkeada vía
+    // transactions.scheduled_id como cualquier pago individual) guardan acá
+    // el mismo settledTransactionId, para poder ubicarlas/revertirlas juntas.
+    static async markManyAsPaidWithSettlement(ids: string[], executionDate: string, settledTransactionId: string) {
+        if (ids.length === 0) return;
+
+        const placeholders = ids.map(() => '?').join(',');
+        await db.runAsync(
+            `
+      UPDATE scheduled_transactions
+      SET status = 'paid',
+      execution_date = ?,
+      settled_transaction_id = ?,
+      sync_status = 'pending',
+      sync_action = 'update',
+      updated_at = ?
+      WHERE id IN (${placeholders})
+      `,
+            [executionDate, settledTransactionId, new Date().toISOString(), ...ids]
+        );
+    }
+
+    // Revierte una cuota individual (matchea solo por id, settled_transaction_id
+    // siempre NULL en ese caso — comportamiento idéntico a unmarkAsPaid) o un
+    // grupo completo de "pago total" (matchea también por settled_transaction_id
+    // compartido), en una sola query.
+    static async unmarkPaidGroup(scheduledId: string, transactionId: string) {
+        await db.runAsync(
+            `
+      UPDATE scheduled_transactions
+      SET status = 'pending',
+      execution_date = NULL,
+      settled_transaction_id = NULL,
+      sync_status = 'pending',
+      sync_action = 'update',
+      updated_at = ?
+      WHERE deleted_at IS NULL
+        AND (id = ? OR settled_transaction_id = ?)
+      `,
+            [new Date().toISOString(), scheduledId, transactionId]
+        );
     }
 
     static async unmarkAsPaid(id: string) {

@@ -130,7 +130,8 @@ export const SYNC_ENTITIES = {
             'notes',
             'executed',
             'execution_date',
-            'status'
+            'status',
+            'settled_transaction_id',
         ],
     },
 
@@ -183,6 +184,43 @@ export const SYNC_ENTITIES = {
             'expected_amount',
             'status',
             'invited_by',
+        ],
+    },
+
+    bank_connections: {
+        endpoint: 'bank-connections',
+        table: 'bank_connections',
+        columns: [
+            'id',
+            'user_id',
+            'personal_account_id',
+            'institution_code',
+            'fintoc_account_id',
+            'account_name',
+            'account_number',
+            'account_type',
+            'status',
+            'last_synced_at',
+        ],
+    },
+
+    imported_movements: {
+        endpoint: 'imported-movements',
+        table: 'imported_movements',
+        columns: [
+            'id',
+            'bank_connection_id',
+            'user_id',
+            'fintoc_movement_id',
+            'amount',
+            'currency',
+            'description',
+            'movement_type',
+            'transaction_date',
+            'fintoc_status',
+            'match_status',
+            'matched_scheduled_id',
+            'created_transaction_id',
         ],
     },
 

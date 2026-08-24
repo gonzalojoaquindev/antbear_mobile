@@ -1,4 +1,5 @@
 import React, { useState, useMemo } from 'react';
+import * as Crypto from 'expo-crypto';
 import {
     View,
     Text,
@@ -366,13 +367,52 @@ export default function PlanningScreen() {
                 return result;
             }
 
-            await ScheduledTransactionsRepository.unmarkAsPaid(id);
+            // unmarkPaidGroup revierte solo `id` si era un pago individual, o
+            // el grupo completo de cuotas si `id` pertenecía a un "pago
+            // total" (todas comparten settled_transaction_id = result.transactionId).
+            await ScheduledTransactionsRepository.unmarkPaidGroup(id, result.transactionId);
 
             await reloadScheduledTransactions();
             return { data: true, error: null };
         } catch (err) {
             console.error('Error revirtiendo cuota:', err);
             return { data: null, error: { message: 'Error revirtiendo cuota' } };
+        }
+    };
+
+    // "Pago total de cuotas restantes": una sola transacción real cubre
+    // varias cuotas pendientes a la vez, en vez de una por una. Reutiliza
+    // createTransaction tal cual (ya acepta un id pre-generado y cualquier
+    // scheduled_id) para crear la única transacción, y marca todas las
+    // cuotas cubiertas con el mismo settled_transaction_id.
+    const handlePayoffRemaining = async (scheduledIds: string[], payload: any) => {
+        try {
+            if (!scheduledIds || scheduledIds.length === 0) {
+                return { data: null, error: { message: 'No hay cuotas pendientes para pagar' } };
+            }
+
+            const primaryId = scheduledIds[0];
+            const id = Crypto.randomUUID();
+            const execution_date = payload.execution_date || new Date().toISOString();
+
+            const result = await createTransaction({
+                ...payload,
+                id,
+                scheduled_id: primaryId,
+                execution_date,
+            });
+
+            if (result.error) {
+                return { data: null, error: result.error };
+            }
+
+            await ScheduledTransactionsRepository.markManyAsPaidWithSettlement(scheduledIds, execution_date, id);
+
+            await reloadScheduledTransactions();
+            return { data: true, error: null };
+        } catch (err) {
+            console.error('Error registrando pago total:', err);
+            return { data: null, error: { message: 'Error registrando pago total' } };
         }
     };
 
@@ -1332,6 +1372,9 @@ export default function PlanningScreen() {
                 }}
                 onGetScheduledTransaction={async (id) => {
                     return await handleGetScheduledTransaction(id);
+                }}
+                onPayoffRemaining={async (scheduledIds, payload) => {
+                    return await handlePayoffRemaining(scheduledIds, payload);
                 }}
             />
 
